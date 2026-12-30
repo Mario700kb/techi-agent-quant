@@ -41,6 +41,7 @@ from tools.research import tick_order_study as t1
 FULL = "MAQ_T2_WORLDS" in os.environ
 WORLDS = int(os.environ.get("MAQ_T2_WORLDS", "1"))
 DAYS = 270 if FULL else 160  # fewer give less than the 20 blocks an interval needs
+JITTER = 0.2  # an error of the quotes of about 0.18 bp at each end, as the source shows before its decisions (PLAN.json, ``source_spread_bp``)
 SECOND = timedelta(seconds=1)
 
 
@@ -60,8 +61,7 @@ def by_hand(ticks: list[tuple[datetime, float, float]], at: datetime) -> t2.Step
         k = next((k for k, t in enumerate(ticks) if t[0] >= at + delay * SECOND), None)
         if k is not None and ticks[k][0] <= at + (delay + 10) * SECOND:
             setattr(s, name, middle[k])
-            if delay == 1:
-                s.half = (ticks[k][2] - ticks[k][1]) / 2
+            setattr(s, name.replace("after", "half"), (ticks[k][2] - ticks[k][1]) / 2)
     return s
 
 
@@ -74,7 +74,7 @@ def test_each_quarter_minute_is_what_the_plan_says() -> None:
         for s in found:
             want = by_hand(ticks, s.time)
             assert (s.ticks, s.known, s.after, s.after3) == (want.ticks, want.known, want.after, want.after3)
-            assert s.move == pytest.approx(want.move) and (s.half, s.quoted) == pytest.approx((want.half, want.quoted), nan_ok=True)
+            assert s.move == pytest.approx(want.move) and (s.half, s.half3, s.quoted) == pytest.approx((want.half, want.half3, want.quoted), nan_ok=True)
             met.update(k for k in ("move", "after", "after3") if getattr(s, k) is None)
     assert set(met) == {"move", "after", "after3"}  # the pauses were met
 
@@ -94,12 +94,15 @@ def test_a_decision_knows_nothing_of_what_follows() -> None:
 
 
 # --------------------------------------------------------------------------- worlds of quarter minutes
-def steps_of(seed: int, *, effect: float = 0.0, brief: float = 0.0, wild: float = 1.0, clock: float = 0.0, trend: float = 0.0, wide: float = 0.0, both: float = 0.0, days: int = DAYS) -> list[t2.Step]:
+def steps_of(seed: int, *, effect: float = 0.0, brief: float = 0.0, wild: float = 1.0, clock: float = 0.0, trend: float = 0.0, wide: float = 0.0, both: float = 0.0, away: float = 0.0, inward: float = 0.0, regime: float = 0.0, jitter: float = JITTER, days: int = DAYS) -> list[t2.Step]:
     """Six London hours a day. What a decision sees (move, ticks) is the noise alone, so the events are known first and carry exactly the planted
     effect. ``effect``: the move of the minute after an event, in units of the cost, with its side; ``brief``: the same, but only an order one
     second after the decision gets it; ``wild``: how much larger the noise of the next five minutes is; ``clock``: bp of 11:30 on every day;
     ``trend``: a drift a step that lasts for weeks; ``wide``: USD by which one side of the source's quote jumps away for 45 seconds, with many ticks,
-    while the price itself does nothing more; ``both``: USD by which both sides together are wider for the five minutes after an event."""
+    while the price itself does nothing more; ``both``: USD by which both sides together are wider for the five minutes after an event. ``away``: USD by which one side of the quote is out of place at
+    the quarter minute of each event, so that the middle is half of it too far in the direction of the burst; ``inward``: the share of the events where the
+    near side came in instead of the far side going out; ``regime``: USD of spread, both sides, on the tenth of the days with the fewest events;
+    ``jitter``: how much the half spread changes from quote to quote."""
     r = random.Random(seed)
     out: list[t2.Step] = []
     noise: list[float] = []
@@ -115,14 +118,15 @@ def steps_of(seed: int, *, effect: float = 0.0, brief: float = 0.0, wild: float 
         for k in range(1460):
             z = r.gauss(0, 1) * math.exp(r.gauss(0, 0.5))
             noise.append(level * z + drift + (clock / 4 if 600 <= k < 604 else 0.0))
-            out.append(t2.Step(first + k * t2.STEP, max(1, round(20 + 12 * abs(z) + r.gauss(0, 4))), level * z, PRICE, PRICE, PRICE, 0.15, 0.3))
+            out.append(t2.Step(first + k * t2.STEP, max(1, round(20 + 12 * abs(z) + r.gauss(0, 4))), level * z, PRICE, PRICE, PRICE, 0.15, 0.15, 0.3))
     planted = [0.0] * len(out)
     louder = [1.0] * len(out)
-    sides = dict(t2.window(out).every) if effect or brief or both or wild != 1 else {}
+    sides = dict(t2.window(out).every) if effect or brief or both or away or wild != 1 else {}
     for i, side in sides.items():
         for k in range(i + 1, min(i + 21, len(out))):
             louder[k] = wild
-            out[k].half, out[k].quoted = 0.15 + both / 2, 0.3 + both
+            out[k].half = out[k].half3 = 0.15 + both / 2
+            out[k].quoted = 0.3 + both
             if k <= i + 4:
                 planted[k] = side * (effect + brief) / 4  # the last event decides where two follow each other
     price = PRICE
@@ -141,9 +145,27 @@ def steps_of(seed: int, *, effect: float = 0.0, brief: float = 0.0, wild: float 
                 left, extra, s.ticks = 3, r.choice((-1, 1)) * wide * r.uniform(0.7, 1.3), s.ticks + 60
             here, before = extra if left else 0.0, s.known or 0.0
             s.known = s.after = s.after3 = before + here / 2
-            s.half, s.quoted = s.half + abs(here) / 2, s.quoted + abs(here)
+            s.half = s.half3 = s.half + abs(here) / 2
+            s.quoted += abs(here)
             if i:
                 s.move = (s.known / (out[i - 1].known or 1.0) - 1) * 1e4
+    r = random.Random(seed + 77)  # its own numbers: the worlds above stay what they were
+    for i, side in sides.items() if away else ():
+        s, way = out[i], -1 if r.random() < inward else 1
+        s.known = s.after = s.after3 = (s.known or 0.0) + side * away / 2
+        s.half = s.half3 = s.half + way * away / 2
+        s.quoted += way * away
+    if regime:
+        many = Counter(out[i].time.date() for i in sides)
+        late = sorted({s.time.date() for s in out})[20:]
+        loud = set(sorted(late, key=lambda d: many[d])[: len(late) // 10])
+        for s in out:
+            if s.time.date() in loud:
+                s.half = s.half3 = s.half + (regime - 0.3) / 2
+                s.quoted += regime - 0.3
+    if jitter:
+        for s in out:
+            s.half, s.half3, s.quoted = (x * math.exp(r.gauss(0, jitter)) for x in (s.half, s.half3, s.quoted))
     return out
 
 
@@ -174,6 +196,10 @@ CASES: dict[str, tuple[dict[str, float], dict[str, tuple[float, float]]]] = {
     "a return below the cost, one side wide": ({"effect": -0.95, "wide": 1.3}, {"GO": (0, 0.05 + 2 * math.sqrt(0.05 * 0.95 / WORLDS)), "NO-GO": (0, 0)}),
     "twice the cost goes on, one side wide": ({"effect": 2.0, "wide": 1.5}, {"NO-GO": (0, 0)}),
     "both sides wider after a burst": ({"both": 0.2}, {"GO": (0, 0)}),
+    "a return below the cost, one side comes in": ({"effect": -0.9, "away": 0.2, "inward": 1.0}, {"GO": (0, 0), "NO-GO": (0, 0)}),
+    "a return below the cost, one side in or out": ({"effect": -0.9, "away": 0.2, "inward": 0.5}, {"GO": (0, 0), "NO-GO": (0, 0)}),
+    "a return below the cost, one side out, some days wide": ({"effect": -0.9, "away": 0.2, "regime": 1.5}, {"GO": (0, 0), "NO-GO": (0, 0)}),
+    "more than the cost goes on, one side comes in": ({"effect": 1.05, "away": 0.24, "inward": 1.0}, {"NO-GO": (0, 0)}),
 }
 
 
@@ -192,13 +218,15 @@ def test_the_verdict_says_what_is_true(name: str, monkeypatch: pytest.MonkeyPatc
         assert low <= count[verdict] / WORLDS <= high
     if world.get("brief"):
         assert one["continuation"]["after_cost"]["above"] and not one["continuation"]["checks"]["later"]
-    if world.get("wide") and not world.get("effect"):  # without the third check every world would be a GO
+    if world.get("wide") and not world.get("effect"):  # without the error of the quotes every world would be a GO
         for x in found:
             back = [u["reversal"] for w in x["units"].values() for u in w.values()]
-            assert all(b["after_cost"]["above"] and b["checks"] == {"later": True, "raw": True, "wide_quotes": False} for b in back)
+            assert all(b["after_cost"]["above"] and not any(b["checks"].values()) for b in back)
     if world.get("wild"):  # larger moves lower the break-even and are still no advantage
         assert one["size"]["after_a_burst"] > 1.5 * one["size"]["at_other_times"]
-    if world.get("wide") and world.get("effect", 0) > 0:  # the case is met: without the optimistic side this would be a NO-GO
+    if FULL and world.get("away") and world["effect"] < 0:  # the case is met too, in a whole world: without the error of the quotes these are GOs
+        assert any(all(w["1"]["reversal"]["after_cost"]["above"] for w in x["units"].values()) for x in found)
+    if (world.get("wide") or (FULL and world.get("away"))) and world.get("effect", 0) > 0:  # the case is met: without the optimistic side this would be a NO-GO
         assert any(all(u[side]["after_cost"]["below"] for w in x["units"].values() for u in w.values() for side in t2.SIDES) for x in found)
     if world.get("effect", 0) and count["GO"]:
         assert all(g.startswith("continuation" if world["effect"] > 0 else "reversal") for x in found for g in x["go"])
@@ -255,7 +283,7 @@ def test_an_independent_reading_of_the_plan_gives_the_same_events_and_figures() 
                 if r.random() > 0.05:
                     s.after, s.half = near, 0.1 + r.random() / 5
                 if r.random() > 0.05:
-                    s.after3 = near * (1 + r.gauss(0, 0.3) / 1e4)
+                    s.after3, s.half3 = near * (1 + r.gauss(0, 0.3) / 1e4), 0.1 + r.random() / 5
                 grid.append(s)
             t += t2.STEP
     at, cost = {s.time: s for s in grid}, t1.cost_model()
@@ -288,7 +316,11 @@ def test_an_independent_reading_of_the_plan_gives_the_same_events_and_figures() 
             return None if a is None or b is None else (b - a) / ((at[t].known or 0) * 1e-4)
 
         kept: list[datetime] = []
-        wider: dict[datetime, float] = {}
+        wrong: dict[datetime, float] = {}
+
+        def half(s: t2.Step, late: bool = late) -> float:
+            return s.half3 if late else s.half
+
         for t in sorted(events):
             if not kept or t > kept[-1] + ahead:
                 kept.append(t)
@@ -299,18 +331,20 @@ def test_an_independent_reading_of_the_plan_gives_the_same_events_and_figures() 
         want, raw, usual, priced = {}, {1: [], -1: []}, defaultdict(list), []
         for s in ready:
             if clock(s.time) not in noisy and move(s.time) is not None:
-                usual[clock(s.time)[1]].append(s.half + at[s.time + ahead].half)
+                for place in ((clock(s.time)[0], clock(s.time)[1]), clock(s.time)[0], None):
+                    usual[place].append(half(s))
         for t in kept:
             if (m := move(t)) is None:
                 continue
             side, known = events[t], (at[t].known or 0) * 1e-4
             usd = cost.spread_at(engine.Bar(t if side > 0 else t + ahead, 1, 1, 1, 1, 0.0)) + 2 * cost.slippage + cost.commission_price
+            normal = statistics.median(next(xs for place in ((clock(t)[0], clock(t)[1]), clock(t)[0], None) if len(xs := usual[place]) >= 20))
+            wrong[t] = (abs(half(at[t]) - normal) + abs(half(at[t + ahead]) - normal)) / known
             priced.append((abs(m), usd / known))
             for way, of in raw.items():
                 of.append(way * side * m - usd / known)
             if len({d for d, _ in free[clock(t)[1:]]}) >= 30:
                 want[t] = (side * m, side * (m - statistics.fmean(x for _, x in free[clock(t)[1:]])), usd / known)
-                wider[t] = (at[t].half + at[t + ahead].half - statistics.fmean(usual[clock(t)[1]])) / known
         v = w.usable(h, late)
         assert all(a is None or v.bars[i + 1 + t2.positions(h)].time - v.bars[i + 1].time == ahead for i, a in enumerate(v.atr))
         rows, found = t2.compared(w, v, h, cost)
@@ -328,24 +362,28 @@ def test_an_independent_reading_of_the_plan_gives_the_same_events_and_figures() 
                     signed, usually = sum(events[t] for t in want if clock(t)[1:] == cell), statistics.fmean(x for _, x in free[cell])
                     for d, x in free[cell]:
                         scatter[d] -= signed * (x - usually) / len(free[cell])
-                own = {(way, given): t1.bounds([way * e - c + given * wider[t] for t, (_, e, c) in want.items()], [clock(t)[0] for t in want], {d: way * x for d, x in scatter.items()},
+                own = {(way, given): t1.bounds([way * e - c + given * wrong[t] for t, (_, e, c) in want.items()], [clock(t)[0] for t in want], {d: way * x for d, x in scatter.items()},
                                                t2.PLAN["inference"]["seed"] + h) for way in (1, -1) for given in (0, -1, 1)}  # fmt: skip
             burst, paid = (statistics.fmean(xs) for xs in zip(*priced, strict=True))
             assert said["size"]["after_a_burst"] == pytest.approx(burst, abs=1e-3)
             assert said["size"]["break_even"] == (pytest.approx(0.5 + paid / burst / 2, abs=1e-4) if paid < burst else None)
             for name, way in t2.SIDES.items():
                 for bound, given in (("after_cost", 0), ("pessimistic", -1), ("optimistic", 1)):
-                    assert said[name][bound]["mean"] == pytest.approx(statistics.fmean(way * e - c + given * wider[t] for t, (_, e, c) in want.items()), abs=1e-4)
+                    assert said[name][bound]["mean"] == pytest.approx(statistics.fmean(way * e - c + given * wrong[t] for t, (_, e, c) in want.items()), abs=1e-4)
                     assert None not in (own[way, given]["low"], own[way, given]["high"])
                     assert [said[name][bound][x] for x in ("low", "high")] == pytest.approx([own[way, given][x] for x in ("low", "high")], abs=2e-4)
                 mean = statistics.fmean(raw[way])
-                assert said[name]["raw_after_cost"] == pytest.approx(mean, abs=1e-4) and said[name]["checks"]["raw"] == (mean > 0)
+                assert said[name]["raw_after_cost"] == pytest.approx(mean, abs=1e-4) and said[name]["checks"]["raw"] == (mean > statistics.fmean(wrong.values()))
+            assert said["quote_error"] == pytest.approx(statistics.fmean(wrong.values()), abs=1e-4)
+        else:  # the check three seconds later has quotes of its own
+            for name, way in t2.SIDES.items():
+                assert said[name]["three_seconds"]["mean"] == pytest.approx(statistics.fmean(way * e - c - wrong[t] for t, (_, e, c) in want.items()), abs=1e-4)
 
 
 def test_a_go_needs_both_windows_and_every_check_and_a_no_go_every_bound() -> None:
     def unit(above: str = "", below: bool = True, **checks: bool) -> dict[str, Any]:
         return {"answers": True, **{side: {"after_cost": {"above": side == above, "below": below and side != above}, "optimistic": {"below": below and side != above},
-                                           "checks": {"later": True, "raw": True, "wide_quotes": True, **checks}} for side in t2.SIDES}}  # fmt: skip
+                                           "checks": {"later": True, "raw": True, "quotes": True, **checks}} for side in t2.SIDES}}  # fmt: skip
 
     def said(first: dict[str, Any], second: dict[str, Any]) -> tuple[str, list[str]]:
         out = t2.decide({"a": {"1": first, "5": unit()}, "b": {"1": second, "5": unit()}})
@@ -354,7 +392,7 @@ def test_a_go_needs_both_windows_and_every_check_and_a_no_go_every_bound() -> No
     yes = unit("continuation")
     assert said(yes, yes) == ("GO", ["continuation 1 min"]) and said(unit(), unit()) == ("NO-GO", [])
     assert said(yes, unit()) == said(yes, unit("reversal")) == ("INCONCLUSIVE", [])  # one window, or the other way in the second
-    for check in ("later", "raw", "wide_quotes"):
+    for check in ("later", "raw", "quotes"):
         assert said(yes, unit("continuation", **{check: False}))[0] == "INCONCLUSIVE"
     assert said(unit(), {**unit(), "answers": False})[0] == said(yes, {**yes, "answers": False})[0] == "INCONCLUSIVE"
     for bound in ("after_cost", "optimistic"):
@@ -371,6 +409,7 @@ def test_the_spread_before_a_decision_is_told_without_a_later_price() -> None:
     blind = [t2.Step(s.time, s.ticks, s.move, s.known, math.nan, math.nan, quoted=s.quoted) for s in found]
     said = t2.quoted(t2.window(blind))
     assert noisy and said["at_events"] == pytest.approx(3 * said["at_other_times"], rel=0.05) and said["at_other_times"] == pytest.approx(0.3 / PRICE * 1e4, rel=0.1)
+    assert said["error_at_events"] == pytest.approx(0.3 / PRICE * 1e4, rel=0.05) and 0.1 < said["error_at_other_times"] < 0.25
 
 
 def test_too_few_events_give_no_verdict() -> None:

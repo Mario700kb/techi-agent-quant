@@ -81,8 +81,8 @@ Twelve robots were read. **None shows a proven advantage**; almost all are one i
 | Baseline | the same London hour and minute on at least 30 days without an event in that minute |
 | Cost | the recorded profile of our account (`cp-0004`), about 2.8 to 3.7 bp at the prices of those years |
 | Units | 2 horizons x 2 windows = **4 counted units**, one run, continuation and reversal judged together |
-| GO | the lower bound after cost is above zero in both windows for one horizon and one direction, and three checks agree: an entry 3 seconds after the decision, the move without any control, and the same bound with every unusual width of the source's quotes taken from the trade |
-| NO-GO | every upper bound is below the cost, also with that unusual width given to the trade |
+| GO | the lower bound after cost is above zero in both windows for one horizon and one direction, and three checks agree: an entry 3 seconds after the decision, the move without any control, and the bound itself. In all three the error of the source's quotes is taken from every trade |
+| NO-GO | every upper bound is below the cost, also with that error given to every trade |
 | Otherwise | INCONCLUSIVE, no variant and no second run |
 
 **Power, with assumed volatility.** The smallest edge after cost that ends in a GO four times out of five is about 0.9 to 1.5 bp at 1 minute and 2.0 to 3.7 bp at 5 minutes. If 2020 and 2021 behaved like weeks of crisis, the 5-minute unit can end INCONCLUSIVE even without any effect.
@@ -93,10 +93,11 @@ Twelve robots were read. **None shows a proven advantage**; almost all are one i
   2024-2025 the same dollars were only about 2.1 bp; the result says for each unit whether the upper bound of the edge lies above that.
 * **GO:** one written hypothesis, no strategy. Another feed never proves our fill, and wrong prices on both sides for more than three seconds would look the same; a collection of broker ticks needs its own decision (OD-07).
 
-**Wide quotes.** When one side of the source's quote is wide for some seconds, the middle moves by exactly half of the extra spread and comes back. Nobody can trade that move. A GO must hold with the whole extra spread taken away, a NO-GO with the whole extra spread
-added; what depends on it is INCONCLUSIVE.
+**Quotes out of place.** When one side of the source's quote is out of place for some seconds, too far out or too far in, the middle is wrong by exactly as much as the half spread differs from the usual one. Nobody can trade that move. Usual is the
+median of the quiet decisions of the same day and hour (of the day, or of the window, where those are fewer than 20). The size of the difference at the entry plus the size at the exit is the error of a trade: a GO must hold with all of it taken away, a NO-GO with all of it added; what depends on it is INCONCLUSIVE.
+Both sides wrong at once, or one side or the other out of place through most of an hour, cannot be told from a real move on one feed: a GO and a NO-GO keep that doubt. A last quote that is wrong before the decision only makes a false event (at most about 3 % of them, calculated); it thins a real effect.
 
-**Synthetic test**, 20 whole worlds a case with the script's own verdict, repeated after the second review:
+**Synthetic test**, 20 whole worlds a case with the script's own verdict, repeated after the third review; the spread changes from quote to quote as it does in the source:
 
 | World | Verdict |
 |---|---|
@@ -105,12 +106,15 @@ added; what depends on it is INCONCLUSIVE.
 | Twice the cost, going on and turning back | GO 20 of 20, each |
 | Exactly the cost | INCONCLUSIVE 20 of 20 |
 | An effect that is gone after three seconds | INCONCLUSIVE 20 of 20 |
-| One side of the source's quote wide for some seconds: alone, with a real return just below the cost, with a real continuation of twice the cost | INCONCLUSIVE 20 of 20, each (judged from 400 events on, because their bursts are fewer) |
+| One side of the source's quote too far out for some seconds: alone, with a real return just below the cost, with a real continuation of twice the cost | INCONCLUSIVE 20 of 20, each (judged from 400 events on, because their bursts are fewer) |
+| One side out of place at every event, with a real return of 0.9 times the cost: always in; in or out by chance; always out, with some days of wide spreads | INCONCLUSIVE 20 of 20, each |
+| One side too far in at every event, with a real continuation of 1.05 times the cost | INCONCLUSIVE 20 of 20 |
 
-**Independent validation, twice.** The first reader rebuilt the study from the text of the plan; no look-ahead and no index error were found. One-sided quotes alone gave a false GO, and a check at the source's own quotes was added. The second reader showed that this check was not enough: with a real
-move just below our cost the same quotes still gave a GO, and they could hide a real continuation behind a NO-GO. Both cases are now tests, and the rule above replaced the check. Twenty-three wrong versions of the script were tried: the tests caught 21, one more check was added for the other two (the error of the control in the interval, one figure of the diagnosis), and now all are caught. An earlier seal (`4aa9400e…`) was never run and is void.
+**Independent validation, three times.** The first reader rebuilt the study from the text of the plan; no look-ahead and no index error were found. Quotes that are wide on one side gave a false GO, and a check was added. The second reader showed that with a real move just below our cost
+they still did, and that they could hide a real continuation behind a NO-GO. The third showed the same for a side that comes in, because a narrower quote was set against a wider one. Now the size counts, at each end; the third reader checked that again and found nothing open. All these cases are tests. Thirty wrong versions of the script were tried and the tests catch all of them. Two earlier
+seals (`4aa9400e…`, `366d658d…`) were never run and are void.
 
-**The plan is sealed:** [PLAN.json](../evidence/tick-burst/PLAN.json), sha256 `366d658d4e5b41abab0291eaef73f8b40b9fa4bc29971cd04b654d942be08bca`. It binds the rules, the code, the 36 files, the costs and these counts. The prices after an event were not looked at.
+**The plan is sealed:** [PLAN.json](../evidence/tick-burst/PLAN.json), sha256 `3750796a18e49ce1c086727b40289522a2dee16013b21b71d1777350160524a2`. It binds the rules, the code, the 36 files, the costs and these counts. The prices after an event were not looked at.
 
 | Window | Horizon | Events | With a price | With a control |
 |---|---|---:|---:|---:|
@@ -119,8 +123,8 @@ move just below our cost the same quotes still gave a GO, and they could hide a 
 | 2020-01 to 2021-11 | 1 minute | 5 358 | 5 358 | 5 358 |
 | 2020-01 to 2021-11 | 5 minutes | 3 681 | 3 679 | 3 679 |
 
-The power above assumed 1 100 to 1 750 events a window; there are more. The rule for wide quotes asks a GO for a little more than that power says; how much was not estimated. The source's spread just before a decision is nearly the same
-at the events as at other times: 2.21 against 2.06 bp in the first window, 2.37 against 2.37 bp in the second.
+The power above assumed 1 100 to 1 750 events a window; there are more. The error of the quotes, read before the decisions only, will cost a verdict about 0.2 bp in the first window and 0.4 bp in the second: a GO needs that much more. The source's spread
+is nearly the same at the events as at other times: 2.21 against 2.06 bp and 2.37 against 2.37 bp.
 
 The run needs the operator's approval of the exact plan sha256. It starts once; after a result there is no variant and no second run.
 
@@ -155,4 +159,4 @@ No code. There is no candidate, and the platform already has what a comparison n
 * **Ended families** in one reviewed list (`research/knowledge.py`), used by the assistant's cards, the campaign wizard and the Learning page. It warns; it blocks nothing, and no generator reads it. An entry that covers more than the closed study did is called "close to" it, never "in" it.
 * **Economics of an idea** (`check_idea_economics`): cost against movement for a holding time, from the recorded feasibility map.
 * **Where a strategy stands** (`get_strategy_status`): its steps, what blocks it, who acts next.
-* **A hypothesis before a strategy:** an idea is written down with its criteria, its budget of trials and its stop rule before any version exists. The versions are named once, when the test begins.
+* **A hypothesis before a strategy:** an idea is written down with its criteria, its budget of trials and its stop rule before any version exists. The versions are named once, when the test begins, and a version that already has a result is refused there, and at the creation of an idea that states its criteria.

@@ -76,9 +76,10 @@ PLAN: Final[dict[str, Any]] = {
     "checks": {
         "later": "entry and exit 3 seconds after the decision instead of 1: the edge is above the cost too, on a sample that is itself large enough",
         "raw": "the mean move after cost, without any control, is above zero too",
-        "wide_quotes": "a quote that is wide on one side moves the middle by exactly half of what its spread is above the usual, and brings it back: a move that nobody can trade. "
-                       "The excess is what the half spreads of entry and exit together are above their mean in the same London hour outside events. A GO holds with the "
-                       "whole excess taken from every trade (pessimistic), a NO-GO with the whole excess given to it (optimistic)",
+        "charged": "both with the error of the quotes taken away, as below",
+        "quotes": "when one side of a quote is out of place, too far out or too far in, the middle is wrong by exactly as much as the half spread differs from the usual: a move that nobody "
+                  "can trade. Usual is the median of the quiet decisions of the same day and London hour. The error of a trade is the size of that difference at the entry plus the size at "
+                  "the exit, never one against the other. A GO holds with the whole error taken from every trade (pessimistic), a NO-GO with the whole error given to it (optimistic)",
         "meaning": "they can only take a GO or a NO-GO away",
     },
     "diagnosis": {
@@ -86,14 +87,14 @@ PLAN: Final[dict[str, Any]] = {
     },
     "verdict": {
         "GO": "one horizon and one direction: the lower bound of edge minus cost is above zero in BOTH windows, and all three checks hold in both",
-        "NO-GO": "in both windows and for both horizons the upper bound of edge minus cost is below zero, for continuation and for reversal, with the optimistic excess too",
+        "NO-GO": "in both windows and for both horizons the upper bound of edge minus cost is below zero, for continuation and for reversal, with the error of the quotes given to every trade too",
         "INCONCLUSIVE": "anything else, too few events or controls included; no variant and no second run",
     },
     "after_go": "one written hypothesis, no strategy. Our own cost and fill stay unproven; a collection of broker ticks needs its own decision (OD-07)",
     "after_no_go": "measured is this one event: 15 seconds, the largest 0.5 % and the busiest 10 %, held for 1 and 5 minutes. By rule, not by proof, size, speed and number of ticks are "
                    "then closed as entries of Scalping at the cost they were judged with, and no ProScalping engine is built. The cost is nearly fixed in dollars, so its share of the "
                    "price is lower today (about 2.8 to 3.7 bp in these windows). ``above_todays_cost`` says for each unit whether the upper bound of the edge before cost, with the "
-                   "optimistic excess, is above it; it opens nothing by itself",
+                   "error of the quotes given to it, is above it; it opens nothing by itself",
     "todays_cost_bp": 2.1,  # 2024-2025, feasibility map
     "limits": "one bad last quote makes a false burst and a second one back: it thins a real effect out and cannot make one. Wrong prices on BOTH sides for more than three seconds cannot be told from a real return on one feed: a GO keeps that doubt. A decision waits for the next quarter minute: a trader who acts inside the burst is not measured. Our own chain decides about a second after the tick",
 }  # fmt: skip
@@ -103,6 +104,7 @@ RULE: Final = PLAN["event"]
 WAIT: Final = timedelta(seconds=PLAN["entry"]["longest_wait_seconds"])
 DELAYS: Final = (timedelta(seconds=1), timedelta(seconds=3))
 FIRST, LAST = PLAN["hours_london"]
+QUIET: Final = 20  # quiet decisions that make a usual spread
 
 
 def positions(minutes: int) -> int:
@@ -121,6 +123,7 @@ class Step:
     after: float | None = None  # the middle of the first tick at least 1 s later, within the longest wait; nan: one came, not read
     after3: float | None = None  # the same 3 s later
     half: float = math.nan  # half of that source's spread at ``after``
+    half3: float = math.nan  # and at ``after3``
     quoted: float = math.nan  # the whole spread at the last tick before ``time``: known without a later price
 
     @property
@@ -151,10 +154,11 @@ def steps(ticks: Iterable[tuple[datetime, float, float]], *, prices: bool) -> It
             while queue and when >= queue[0].time + DELAYS[k]:
                 done = queue.popleft()
                 if when <= done.time + DELAYS[k] + WAIT:
+                    half = (a - b) / 2 if prices else math.nan
                     if k == 0:
-                        done.after, done.half = price, (a - b) / 2 if prices else math.nan
+                        done.after, done.half = price, half
                     else:
-                        done.after3 = price
+                        done.after3, done.half3 = price, half
                 if k == 1:
                     yield done
         now.ticks += 1
@@ -178,6 +182,7 @@ class Window:
     view: factors.View
     late: factors.View  # the same decisions, entered 3 s after them
     half: list[float]
+    half3: list[float]
     quoted: list[float]
     every: list[factors.Event]  # events before those that touch are left out
     exists: tuple[list[bool], list[bool]] = field(repr=False)  # whether a tick came, 1 and 3 s after
@@ -232,7 +237,7 @@ def window(found: Sequence[Step]) -> Window:
 
     after, after3 = [s.after for s in grid], [s.after3 for s in grid]
     exists = ([False, *(p is not None for p in after)], [False, *(p is not None for p in after3)])
-    return Window(view(after), view(after3), [math.nan, *(s.half for s in grid)], [*(s.quoted for s in grid), math.nan], every, exists)
+    return Window(view(after), view(after3), [math.nan, *(s.half for s in grid)], [math.nan, *(s.half3 for s in grid)], [*(s.quoted for s in grid), math.nan], every, exists)
 
 
 def excluded(w: Window) -> set[int]:
@@ -253,31 +258,43 @@ def counts(w: Window, h: int) -> dict[str, int]:
     return {"events": len(w.events(h)), "with_a_price": len(priced), "with_a_control": known}
 
 
-def quoted(w: Window) -> dict[str, float]:
-    """The source's spread at the last tick BEFORE the decision, mean in basis points, at events and at the other decisions of the same London hours. It tells nothing of what follows; it shows
-    beforehand whether the quotes of a burst are wide."""
-    v, noisy, hours = w.view, excluded(w), {w.view.london[i].hour for i, _ in w.every}
-    of: dict[bool, list[float]] = {True: [], False: []}
-    events = {i for i, _ in w.every}
-    for i, a in enumerate(v.atr):
-        if a and (i in events or i not in noisy) and v.london[i].hour in hours:
-            of[i in events].append(w.quoted[i] / a)
-    return {"at_events": round(statistics.fmean(of[True]), 2), "at_other_times": round(statistics.fmean(of[False]), 2)} if of[True] and of[False] else {}
+def usual(w: Window, v: factors.View, half: Callable[[int], float]) -> Callable[[int], float]:
+    """The usual half spread at the decision ``i``: the median of the quiet decisions of its day and London hour; of its day, or of the window, where those are too few."""
+    noisy, of = excluded(w), defaultdict(list)
 
-
-# --------------------------------------------------------------------------- the measurement
-def excess(w: Window, v: factors.View, h: int) -> Callable[[int], float]:
-    """How much wider than usual the source's quotes are at entry and exit of the decision ``i``, in basis points; negative when they are narrower."""
-    n, noisy, usual = positions(h), excluded(w), defaultdict(list)
-
-    def paid(i: int) -> float:
-        return w.half[i + 1] + w.half[i + 1 + n]
+    def places(i: int) -> tuple[tuple[Any, ...], ...]:
+        return (v.session[i], v.london[i].hour), (v.session[i],), ()
 
     for i, a in enumerate(v.atr):
         if a and i not in noisy:
-            usual[v.london[i].hour].append(paid(i))
-    mean = {hour: statistics.fmean(xs) for hour, xs in usual.items()}
-    return lambda i: (paid(i) - mean[v.london[i].hour]) / (v.atr[i] or math.nan)
+            x = half(i)
+            for place in places(i):
+                of[place].append(x)
+    middle = {place: statistics.median(xs) for place, xs in of.items() if len(xs) >= QUIET or not place}
+    return lambda i: next(middle[place] for place in places(i) if place in middle)
+
+
+def quoted(w: Window) -> dict[str, float]:
+    """The source's spread at the last tick BEFORE the decision, mean in basis points, at events and at the other decisions of the same London hours, and how far its half is from the usual one.
+    It tells nothing of what follows; it shows beforehand what the error of the quotes will cost a verdict: about the two last figures together."""
+    v, noisy, hours, events = w.view, excluded(w), {w.view.london[i].hour for i, _ in w.every}, {i for i, _ in w.every}
+    of: dict[bool, list[tuple[float, float]]] = {True: [], False: []}
+    normal = usual(w, v, lambda i: w.quoted[i] / 2)
+    for i, a in enumerate(v.atr):
+        if a and (i in events or i not in noisy) and v.london[i].hour in hours:
+            of[i in events].append((w.quoted[i] / a, abs(w.quoted[i] / 2 - normal(i)) / a))
+    if not of[True] or not of[False]:
+        return {}
+    (there, off), (elsewhere, off_elsewhere) = ([statistics.fmean(x) for x in zip(*of[k], strict=True)] for k in (True, False))
+    return {"at_events": round(there, 2), "at_other_times": round(elsewhere, 2), "error_at_events": round(off, 3), "error_at_other_times": round(off_elsewhere, 3)}
+
+
+# --------------------------------------------------------------------------- the measurement
+def error(w: Window, v: factors.View, h: int, late: bool = False) -> Callable[[int], float]:
+    """How wrong the middle can be at entry and exit of the decision ``i`` together, in basis points, when one side of a quote is out of place. Never negative."""
+    n, half = positions(h), w.half3 if late else w.half
+    normal = usual(w, v, lambda i: half[i + 1])
+    return lambda i: (abs(half[i + 1] - normal(i)) + abs(half[i + 1 + n] - normal(i))) / (v.atr[i] or math.nan)
 
 
 def compared(w: Window, v: factors.View, h: int, cost: factors.CostModel) -> tuple[list[dict[str, Any]], factors.Compared]:
@@ -305,22 +322,24 @@ def measure(w: Window, h: int, cost: factors.CostModel) -> dict[str, Any]:
     out: dict[str, Any] = {**n, "sessions": len({r["day"] for r in rows}), "answers": t1.enough(n)}
     if not out["answers"]:
         return out
-    late_rows, late = compared(w, w.usable(h, late=True), h, cost)
+    late_view = w.usable(h, late=True)
+    late_rows, late = compared(w, late_view, h, cost)
     late_enough = t1.enough({"events": n["events"], "with_a_price": len(late_rows), "with_a_control": len(late.rows)})
-    wide = excess(w, v, h)
+    wrong, wrong3 = error(w, v, h), error(w, late_view, h, late=True)
+    paid = statistics.fmean(wrong(r["i"]) for r in rows)
     out |= {"move": round(statistics.fmean(r["gross"] for r in rows), 4), "edge": round(statistics.fmean(found.edges), 4),
-            "cost": round(statistics.fmean(r["cost_base"] for r in rows), 2), "excess": round(statistics.fmean(wide(r["i"]) for r in rows), 4), "buys": sum(r["side"] > 0 for r in rows), "size": size(w, v, h, rows)}  # fmt: skip
+            "cost": round(statistics.fmean(r["cost_base"] for r in rows), 2), "quote_error": round(paid, 4), "buys": sum(r["side"] > 0 for r in rows), "size": size(w, v, h, rows)}  # fmt: skip
     for name, sign in SIDES.items():
-        def after(x: factors.Compared, sign: int = sign, given: int = 0) -> dict[str, Any]:
-            return t1.bounds([sign * r["edge"] - r["cost_base"] + (given * wide(r["i"]) if given else 0.0) for r in x.rows], [r["day"] for r in x.rows], {d: sign * e for d, e in x.control_error.items()}, seed)
+        def after(x: factors.Compared, given: int, of: Callable[[int], float] = wrong, sign: int = sign) -> dict[str, Any]:
+            return t1.bounds([sign * r["edge"] - r["cost_base"] + given * of(r["i"]) for r in x.rows], [r["day"] for r in x.rows], {d: sign * e for d, e in x.control_error.items()}, seed)
 
         raw = statistics.fmean(sign * r["gross"] - r["cost_base"] for r in rows)
-        slow = after(late) if late_enough else {"above": False}
-        judged, worst, best = after(found), after(found, given=-1), after(found, given=1)
+        slow = after(late, -1, wrong3) if late_enough else {"above": False}
+        judged, worst, best = after(found, 0), after(found, -1), after(found, 1)
         highs = [x["high"] for x in (judged, best)]
         before = None if None in highs else round(max(highs) + out["cost"], 4)
         out[name] = {"after_cost": judged, "pessimistic": worst, "optimistic": best, "before_cost_high": before, "above_todays_cost": before is None or before > PLAN["todays_cost_bp"],
-                     "three_seconds": slow, "raw_after_cost": round(raw, 4), "checks": {"later": slow["above"], "raw": raw > 0, "wide_quotes": worst["above"]}}  # fmt: skip
+                     "three_seconds": slow, "raw_after_cost": round(raw, 4), "checks": {"later": slow["above"], "raw": raw - paid > 0, "quotes": worst["above"]}}  # fmt: skip
     return out
 
 

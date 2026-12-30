@@ -1,13 +1,14 @@
 {
  "after_go": "one written hypothesis, no strategy. Our own cost and fill stay unproven; a collection of broker ticks needs its own decision (OD-07)",
- "after_no_go": "measured is this one event: 15 seconds, the largest 0.5 % and the busiest 10 %, held for 1 and 5 minutes. By rule, not by proof, size, speed and number of ticks are then closed as entries of Scalping at the cost they were judged with, and no ProScalping engine is built. The cost is nearly fixed in dollars, so its share of the price is lower today (about 2.8 to 3.7 bp in these windows). ``above_todays_cost`` says for each unit whether the upper bound of the edge before cost, with the optimistic excess, is above it; it opens nothing by itself",
+ "after_no_go": "measured is this one event: 15 seconds, the largest 0.5 % and the busiest 10 %, held for 1 and 5 minutes. By rule, not by proof, size, speed and number of ticks are then closed as entries of Scalping at the cost they were judged with, and no ProScalping engine is built. The cost is nearly fixed in dollars, so its share of the price is lower today (about 2.8 to 3.7 bp in these windows). ``above_todays_cost`` says for each unit whether the upper bound of the edge before cost, with the error of the quotes given to it, is above it; it opens nothing by itself",
  "checks": {
+  "charged": "both with the error of the quotes taken away, as below",
   "later": "entry and exit 3 seconds after the decision instead of 1: the edge is above the cost too, on a sample that is itself large enough",
   "meaning": "they can only take a GO or a NO-GO away",
-  "raw": "the mean move after cost, without any control, is above zero too",
-  "wide_quotes": "a quote that is wide on one side moves the middle by exactly half of what its spread is above the usual, and brings it back: a move that nobody can trade. The excess is what the half spreads of entry and exit together are above their mean in the same London hour outside events. A GO holds with the whole excess taken from every trade (pessimistic), a NO-GO with the whole excess given to it (optimistic)"
+  "quotes": "when one side of a quote is out of place, too far out or too far in, the middle is wrong by exactly as much as the half spread differs from the usual: a move that nobody can trade. Usual is the median of the quiet decisions of the same day and London hour. The error of a trade is the size of that difference at the entry plus the size at the exit, never one against the other. A GO holds with the whole error taken from every trade (pessimistic), a NO-GO with the whole error given to it (optimistic)",
+  "raw": "the mean move after cost, without any control, is above zero too"
  },
- "code_sha256": "7bf3cffcc516d50c296ef9f8ddf79f6d9e7253f2b33084c80d9c8b9610023a92",
+ "code_sha256": "2e739b004dd21423eba573f94073df49333d9e7e164f536757f7eaaffdf307fe",
  "control": "factors.compare: the same London hour and minute on at least 30 days without an event in that minute, with its own error",
  "cost": "cp-0004 of our account: session spread + 2 x slippage + commission",
  "cost_usd_at_utc_hour": {
@@ -180,11 +181,15 @@
  "source_spread_bp": {
   "2018-2019": {
    "at_events": 2.21,
-   "at_other_times": 2.06
+   "at_other_times": 2.06,
+   "error_at_events": 0.117,
+   "error_at_other_times": 0.06
   },
   "2020-2021": {
    "at_events": 2.37,
-   "at_other_times": 2.37
+   "at_other_times": 2.37,
+   "error_at_events": 0.2,
+   "error_at_other_times": 0.165
   }
  },
  "todays_cost_bp": 2.1,
@@ -197,7 +202,7 @@
  "verdict": {
   "GO": "one horizon and one direction: the lower bound of edge minus cost is above zero in BOTH windows, and all three checks hold in both",
   "INCONCLUSIVE": "anything else, too few events or controls included; no variant and no second run",
-  "NO-GO": "in both windows and for both horizons the upper bound of edge minus cost is below zero, for continuation and for reversal, with the optimistic excess too"
+  "NO-GO": "in both windows and for both horizons the upper bound of edge minus cost is below zero, for continuation and for reversal, with the error of the quotes given to every trade too"
  },
  "why": "a large order that is filled in seconds either moves a price that then comes back, because it paid for speed, or carries news that others follow. Both leave a trace in size, speed and number of ticks that a closed M1 or M5 bar mixes with quiet seconds",
  "windows": {
