@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -47,8 +47,6 @@ Then say in at most five sentences what the draft does, why, and what would prov
 #: OD-62: what a draft of this tool is, and what it is measured against. Fixed before the draft exists; both are read from the platform's rules.
 STANDING: Final = "Exploratory: development data that earlier studies have used. It can refuse an idea; only an independent period can confirm one."
 BASELINE: Final = "A profit after all costs (G1), and more than 95 % of 200 random strategies with the same number of trades, sides, holding times and costs (G2). Beating chance alone is no edge."
-#: families an operator's decision closed. The card names it: the approval of the test (password and code) is the exception it asks for.
-CLOSED_FAMILIES: Final = {("scalping", "XAUUSD", "M5"): "OD-57: no new scalping study on completed M1 and M5 candles without the operator's own decision"}
 
 
 class BriefArgs(BaseModel):
@@ -93,10 +91,15 @@ def studies(mechanism: list[str], instrument: str, timeframe: str) -> dict[str, 
     return {"level": "known_mechanism" if known else "new", "mechanism": ", ".join(mechanism), "same_mechanism": None, "records": records[:8]}
 
 
-def evidence_first(style: str | None, instrument: str, timeframe: str) -> dict[str, Any]:
-    """What the operator reads before anything is written or tested (OD-62). It blocks nothing."""
-    closed = CLOSED_FAMILIES.get((style or "", instrument, timeframe))
-    return {"standing": STANDING, "baseline": BASELINE, **({"closed_family": closed} if closed else {})}
+def evidence_first(style: str, instrument: str, timeframe: str, triggers: Iterable[str] = ()) -> dict[str, Any]:
+    """What the operator reads before anything is written or tested (OD-62). It blocks nothing: the approval of the test (password and
+    code) is the exception a closed family asks for."""
+    from maq_api.research import knowledge
+
+    found = knowledge.ended_for(instrument, timeframe, style, triggers)
+    inside = "; ".join(f"{e.family.decision} ({e.family.title})" for e in found if not e.open_points)
+    near = "; ".join(f"{e.family.title} ({e.family.decision}). Not settled: {', '.join(e.open_points)}" for e in found if e.open_points)
+    return {"standing": STANDING, "baseline": BASELINE, **({"closed_family": inside} if inside else {}), **({"near_family": near} if near else {})}
 
 
 def _known(args: BriefArgs) -> dict[str, Any]:
@@ -133,7 +136,7 @@ def propose_brief(call: Call, args: BriefArgs) -> Any:
         brief = {**args.model_dump(exclude=only_card), "template_version_id": row.id}
         card = {"brief": {**args.model_dump(exclude=only_card), "mechanism_means": mechanisms.MEANING[args.mechanism],
                           "template": {"strategy_id": row.strategy_id, "version": row.version_label}, "source": "informed_chat"},
-                "diversity": known, "evidence": {**evidence_first(args.style, args.instrument, args.timeframe), "new_information": args.new_information}}  # fmt: skip
+                "diversity": known, "evidence": {**evidence_first(args.style, args.instrument, args.timeframe, [args.mechanism]), "new_information": args.new_information}}  # fmt: skip
         return tasks.prepare(db, call, tasks.BRIEF, f"Research brief: {args.mechanism} {args.instrument} {args.timeframe} {args.style}",
                              "A separate session writes one draft from this brief. It registers nothing and tests nothing.",
                              {**brief, "card": card, "recommendation_id": args.recommendation_id})  # fmt: skip
@@ -398,8 +401,8 @@ def first_of(spec: Mapping[str, Any]) -> dict[str, Any]:
     """The same three lines for a draft, whoever wrote it: the style is read from its own time limit."""
     from maq_api.research import styles
 
-    style = "scalping" if not styles.spec_problems("scalping", spec) else None
-    return evidence_first(style, str(spec.get("instrument")), str(spec.get("timeframe")))
+    style = "scalping" if not styles.spec_problems("scalping", spec) else "not scalping"
+    return evidence_first(style, str(spec.get("instrument")), str(spec.get("timeframe")), mechanisms.classify(spec, mechanisms.LATEST)["core"])
 
 
 def hypothesis(spec: Mapping[str, Any]) -> dict[str, Any]:

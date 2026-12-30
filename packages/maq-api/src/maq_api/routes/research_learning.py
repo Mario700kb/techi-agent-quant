@@ -4,6 +4,7 @@ Reads (permission READ):
 * ``GET /research/evidence/{id}/diagnostics``  ``techi-strategy-diagnostics/1`` of one accepted evidence record
 * ``GET /research/learning``                   the strategy comparison (``techi-strategy-comparison/1``, sources never
                                                pooled, never ranked), the hypotheses and the failure taxonomy
+* ``GET /research/knowledge``                  the recorded studies and the ended families (reviewed register in the code)
 * ``GET /research/hypotheses/{key}``           one hypothesis with its immutable version history
 Writes (CONFIGURE + reauth; audited ``config_versions``):
 * ``POST /research/hypotheses``                propose a hypothesis (``techi-hypothesis/1``)
@@ -687,6 +688,18 @@ def span_register(response: Response) -> Any:
     return {**spans.register(), "visibility": firewall.__doc__}
 
 
+@router.get("/research/knowledge")
+def recorded_studies(response: Response) -> Any:
+    """OD-64: what was already tested, with its verdict and reason, from the reviewed register in the code. No database, no computation."""
+    from maq_api.research import knowledge
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return knowledge.page()
+    except knowledge.KnowledgeError as error:
+        raise HTTPException(503, "the register of studies cannot be read") from error
+
+
 @router.get("/research/hypotheses/{key}")
 def hypothesis(db: Db, response: Response, key: KEY) -> Any:
     response.headers["Cache-Control"] = "no-store"
@@ -704,6 +717,18 @@ class Prediction(BaseModel):
     size: float
 
 
+class StudyBody(BaseModel):
+    """How an idea will be judged, written before the test (OD-64)."""
+
+    model_config = ConfigDict(extra="forbid")
+    information: str | None = Field(default=None, min_length=1, max_length=500)
+    baseline: str | None = Field(default=None, min_length=1, max_length=500)
+    dataset: str | None = Field(default=None, min_length=1, max_length=200)
+    criteria: str | None = Field(default=None, min_length=1, max_length=1000)
+    trial_budget: int | None = Field(default=None, ge=1, le=100)
+    stop_rule: str | None = Field(default=None, min_length=1, max_length=500)
+
+
 class HypothesisBody(Reauth):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=120)
@@ -711,7 +736,8 @@ class HypothesisBody(Reauth):
     mechanism: str = Field(min_length=1, max_length=2000)
     prediction: Prediction
     falsification: str = Field(min_length=1, max_length=1000)
-    applies_to: list[str] = Field(min_length=1, max_length=20)
+    applies_to: list[str] = Field(default_factory=list, max_length=20)
+    study: StudyBody | None = None
     source: str
     evidence_refs: list[str] = Field(default_factory=list, max_length=50)
 
@@ -721,6 +747,7 @@ class StatusBody(Reauth):
     status: str
     reason: str = Field(min_length=3, max_length=1000)
     evidence_refs: list[str] = Field(default_factory=list, max_length=50)
+    applies_to: list[str] = Field(default_factory=list, max_length=20)
     base_version: int = Field(ge=1)
 
 
@@ -752,7 +779,7 @@ def hypothesis_status(key: KEY, body: StatusBody, request: Request, ctx: Ctx) ->
                              "message": "evidence ids (sha256)"}, 422)  # fmt: skip
     return _write(ctx, request, body, lambda db, actor: hyp.change_status(
         db, actor, key, status=body.status, reason=body.reason, evidence_refs=body.evidence_refs,
-        base_version=body.base_version))  # fmt: skip
+        base_version=body.base_version, applies_to=body.applies_to))  # fmt: skip
 
 
 class TrialBody(BaseModel):

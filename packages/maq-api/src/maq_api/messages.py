@@ -51,6 +51,13 @@ _TEMPLATES: dict[str, str] = {
     "screen.repeats_signals": "{share}% of its signals are those of {version} (by chance: {chance}%)",
     "screen.cost_heavy": "over {minutes} minutes the round trip costs {share}% of the typical move",
     "screen.not_checked": "the rule screen could not read it: {reason}",
+    "knowledge.family_closed": "closed family on {timeframe} ({decision}): {family}. A new test needs a reason why it is "
+                               "different",
+    "knowledge.family_near": "close to an ended family on {timeframe} ({decision}): {family}. This kind of entry covers more: check "
+                             "whether it is the same rule",
+    "knowledge.family_parked": "parked family on {timeframe} ({decision}): {family}",
+    "knowledge.earlier_studies": "{count} recorded studies tested the entry idea of {version} on {timeframe}; read them "
+                                 "before a new counted trial",
     # ----------------------------------------------------------------- live gateway identity (R-1)
     "gateway.not_configured": "the gateway is not configured",
     "gateway.not_connected": "the gateway is not connected ({connection})",

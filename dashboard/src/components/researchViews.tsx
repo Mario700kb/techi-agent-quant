@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api } from "../api/client";
 import { campaignRecord, useManagerList, useRefresh } from "../api/hooks";
-import type { CampaignAiRequest, CampaignRow, CampaignSummary, ManagerRow, ResearchLearning } from "../api/types";
+import type { CampaignAiRequest, CampaignRow, CampaignSummary, ManagerRow, ResearchLearning, StudyReason } from "../api/types";
 import { DASH, formatNumber, formatPercent, formatSigned } from "../lib/format";
 import { T, useLanguage, useT } from "../lib/i18n";
 import { LearningGate, useLearning } from "../lib/learning";
@@ -188,6 +188,47 @@ export function LessonList({ l, lessons, failed }: { l: ResearchLearning; lesson
     </ul>
   );
 }
+/** Why a study ended as it did; the words of the register's reasons. */
+const REASON: Record<StudyReason, string> = {
+  no_edge_before_costs: "no advantage shown before costs", after_costs: "not enough after costs", overfitting: "did not hold on other data", no_power: "too few cases to tell",
+  blocked: "blocked: data or licence", not_measured: "not measured yet", void: "void: wrong method", not_stated: "reason not stated", go: "passed its criteria",
+};
+const VERDICT: Record<string, "ok" | "bad" | "warn" | "neutral"> = { GO: "ok", NO_GO: "bad", REJECTED: "bad", FAIL: "bad", INCONCLUSIVE: "warn", MIXED: "warn", INVALID: "warn" };
+const VERDICT_WORD: Record<string, string> = {
+  NO_GO: "NO-GO", INCONCLUSIVE: "INCONCLUSIVE", UNTESTED: "UNTESTED", NOT_MEASURED: "NOT MEASURED", INVALID: "INVALID", DIAGNOSIS: "DIAGNOSIS", MEASURING: "MEASURING", MIXED: "MIXED", NOT_APPLICABLE: "NOT APPLICABLE",
+};
+const ENDED = ["NO_GO", "REJECTED", "FAIL"];
+/** What was already tested (OD-64): the reviewed register of studies, with the ended families above it. */
+export function RecordedStudiesCard() {
+  const t = useT();
+  const query = useQuery({ queryKey: ["recorded-studies"], queryFn: api.recordedStudies, staleTime: Infinity });
+  return (
+    <Card title="Recorded studies" subtitle="what was already tested, with the verdict and its reason; a new idea starts here" padded={false}>
+      <QueryView query={query}>{(data) => (
+        <>
+          <details className="border-b border-line px-4 py-3 text-[13px]">
+            <summary className="cursor-pointer text-ink">{t("Ended families")} · <span className="num">{data.families.length}</span></summary>
+            <ul className="mt-2 divide-y divide-line">{data.families.map((f) => (
+              <li key={f.key} className="py-2"><span className="text-ink">{f.title}</span> <Badge tone="neutral">{t(f.state === "parked" ? "parked" : "closed family")}</Badge>
+                <div className="text-xs text-ink-3">{f.decision}</div><div className="text-xs text-ink-3">{t("Opens again with")}: {f.reopens_with}</div></li>
+            ))}</ul>
+          </details>
+          <ToolTable id="recorded-studies" rows={data.records} rowKey={(r) => r.id} pageSize={10} search={(r) => `${r.id} ${r.title} ${r.family} ${r.instrument ?? ""} ${r.timeframes.join(" ")}`}
+            chips={[{ id: "all", label: "All", match: () => true }, { id: "ended", label: "Refused", match: (r) => ENDED.includes(r.status) },
+              { id: "unclear", label: "Not settled", match: (r) => ["INCONCLUSIVE", "MIXED", "INVALID"].includes(r.status) }, { id: "open", label: "Not measured", match: (r) => ["UNTESTED", "NOT_MEASURED"].includes(r.status) }]}
+            empty={<EmptyState compact title="No study recorded" />} columns={[
+              { key: "title", header: "Study", cell: (r) => <div className="min-w-56 whitespace-normal text-ink">{r.title}<div className="font-mono text-xs text-ink-3">{r.id}</div></div> },
+              { key: "status", header: "Verdict", cell: (r) => <Badge tone={VERDICT[r.status] ?? "neutral"} title={r.status_text}>{VERDICT_WORD[r.status] ?? r.status}</Badge> },
+              { key: "reason", header: "Reason", cell: (r) => (r.reason_class ? t(REASON[r.reason_class]) : DASH) },
+              { key: "market", header: "Market", cell: (r) => [r.instrument, r.timeframes.join(", ")].filter(Boolean).join(" · ") || DASH },
+              { key: "date", header: "Date", cell: (r) => r.date },
+            ]} />
+        </>
+      )}</QueryView>
+    </Card>
+  );
+}
+
 export function LessonsView() {
   return (
     <LearningGate>{(l) => (

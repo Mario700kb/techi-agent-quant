@@ -8,7 +8,7 @@
 
 import { LearningGate } from "../lib/learning";
 import { ResearchResult } from "../components/factory/Manager";
-import { BacktestsView, CandidatesTable, HistoryView, LessonsView, LifecycleView, ResearchOverview } from "../components/researchViews";
+import { BacktestsView, CandidatesTable, HistoryView, LessonsView, LifecycleView, RecordedStudiesCard, ResearchOverview } from "../components/researchViews";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { Navigate, useSearchParams } from "react-router";
@@ -87,7 +87,7 @@ export function ResearchPage() {
       <PageHeader title={VIEW_TITLE[view] ?? "Overview@research"} description="Research records only: nothing here sends an order, promotes a strategy or changes Intraday, Scalping or Fusion." />
       {view === "campaigns" ? <CampaignsCard ask={reauth.ask} />
         : view === "lifecycle" ? <LifecycleView />
-        : view === "lessons" ? <div className="space-y-4"><LessonsView /><TechDetails lazy summary="Learning monitor: rounds, accounting, comparison"><LearningMonitor /></TechDetails><TechDetails lazy summary="Experiments and hypotheses"><HypothesesPanel ask={reauth.ask} /></TechDetails></div>
+        : view === "lessons" ? <div className="space-y-4"><RecordedStudiesCard /><LessonsView /><TechDetails lazy summary="Learning monitor: rounds, accounting, comparison"><LearningMonitor /></TechDetails><TechDetails lazy summary="Experiments and hypotheses"><HypothesesPanel ask={reauth.ask} /></TechDetails></div>
         : view === "candidates" ? <CandidatesView />
         : view === "backtests" ? <BacktestsView />
         : view === "history" ? <div className="space-y-4"><HistoryView /><ScalpStudyCard /><TechDetails lazy summary="Research program, trials and data spans"><ProgramOverviewCard /></TechDetails></div>
@@ -783,7 +783,7 @@ export function HypothesesPanel({ ask }: { ask: Ask }) {
           {l.hypotheses.length === 0 ? <p className="text-xs text-ink-3"><T>No hypothesis yet.</T></p> : (
             <div className="space-y-3">{l.hypotheses.map((h) => <HypothesisRow key={h.key} h={h} edges={l.hypothesis_edges[h.content.status] ?? []} ask={ask} />)}</div>
           )}
-          <ProposeHypothesis ask={ask} strategies={l.comparison.strategies.map((s) => s.strategy_version)} />
+          <ProposeHypothesis ask={ask} />
         </Card>
         <ExperimentsCard l={l} ask={ask} />
         <AgentsCard l={l} />
@@ -803,6 +803,7 @@ export function HypothesisRow({ h, edges, ask }: { h: HypothesisView; edges: Hyp
   const [next, setNext] = useState<HypothesisStatus | "">("");
   const [reason, setReason] = useState("");
   const [refs, setRefs] = useState("");
+  const [versions, setVersions] = useState("");
   const c = h.content;
   return (
     <div className="rounded-lg border border-line p-3 text-xs">
@@ -813,45 +814,48 @@ export function HypothesisRow({ h, edges, ask }: { h: HypothesisView; edges: Hyp
       </div>
       <p className="mt-1 text-ink-3">{c.mechanism}</p>
       <p className="mt-1"><T>Prediction</T>: <code>{c.prediction.metric}</code> {c.prediction.direction} {c.prediction.size} · <T>Falsified by</T>: {c.falsification}</p>
+      {c.study && <p className="mt-1 text-ink-3"><T>Judged by</T>: {[c.study.criteria, c.study.baseline, c.study.dataset, c.study.stop_rule].filter(Boolean).join(" · ") || DASH}{c.study.trial_budget ? ` · ${t("at most {n} counted trials", { n: c.study.trial_budget })}` : ""}</p>}
       {c.evidence_refs.length > 0 && <p className="mt-1 text-ink-3"><T>Evidence</T>: {c.evidence_refs.map(short).join(", ")}</p>}
       {edges.length > 0 && (
         <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(e) => {
           e.preventDefault();
           if (!next) return;
-          const evidence_refs = refs.split(/[\s,]+/).filter(Boolean);
+          const evidence_refs = refs.split(/[\s,]+/).filter(Boolean), applies_to = versions.split(/[\s,]+/).filter(Boolean);
           ask({ title: t("Move {key} to {status}", { key: h.key, status: t(next) }), confirmLabel: "Save",
-            run: (r) => researchApi.hypothesisStatus(r, h.key, { status: next, reason, evidence_refs, base_version: h.version }),
-            done: () => { setNext(""); setReason(""); setRefs(""); } });
+            run: (r) => researchApi.hypothesisStatus(r, h.key, { status: next, reason, evidence_refs, ...(applies_to.length && next === "under_test" ? { applies_to } : {}), base_version: h.version }),
+            done: () => { setNext(""); setReason(""); setRefs(""); setVersions(""); } });
         }}>
           <select className={FIELD} value={next} onChange={(e) => setNext(e.target.value as HypothesisStatus)} aria-label={t("New status")}>
             <option value="">{t("New status")}</option>
-            {edges.map((s) => <option key={s} value={s}>{t(s)}</option>)}
+            {edges.filter((s) => c.applies_to.length > 0 || s !== "rejected").map((s) => <option key={s} value={s}>{t(s)}</option>)}
           </select>
           <input className={FIELD} placeholder={t("Reason")} value={reason} onChange={(e) => setReason(e.target.value)} />
           <input className={`${FIELD} font-mono`} placeholder={t("Evidence ids (sha256)")} value={refs} onChange={(e) => setRefs(e.target.value)} />
-          <Button type="submit" disabled={!next || reason.trim().length < 3}><T>Save</T></Button>
+          {c.applies_to.length === 0 && next === "under_test" && <input className={`${FIELD} font-mono`} placeholder={t("Strategy version (sha256)")} value={versions} onChange={(e) => setVersions(e.target.value)} />}
+          <Button type="submit" disabled={!next || reason.trim().length < 3 || (next === "under_test" && c.applies_to.length === 0 && !versions.trim())}><T>Save</T></Button>
         </form>
       )}
     </div>
   );
 }
 
-export function ProposeHypothesis({ ask, strategies }: { ask: Ask; strategies: string[] }) {
+export function ProposeHypothesis({ ask }: { ask: Ask }) {
   const t = useT();
-  const empty = { title: "", mechanism: "", metric: "summary.expectancy", direction: "increase", size: "0", falsification: "", strategy: strategies[0] ?? "", source: "operator" };
+  const empty = { title: "", mechanism: "", metric: "summary.expectancy", direction: "increase", size: "0", falsification: "", strategy: "", source: "operator", criteria: "", budget: "" };
   const [f, setF] = useState(empty);
   const set = (k: keyof typeof empty) => (e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   const submit = (e: FormEvent) => {
     e.preventDefault();
     ask({ title: "Propose hypothesis", confirmLabel: "Propose",
       run: (r) => researchApi.proposeHypothesis(r, { title: f.title, mechanism: f.mechanism, falsification: f.falsification, source: f.source,
-        prediction: { metric: f.metric, direction: f.direction, size: Number(f.size) }, applies_to: [f.strategy] }),
+        prediction: { metric: f.metric, direction: f.direction, size: Number(f.size) }, applies_to: f.strategy ? [f.strategy] : [],
+        ...(f.criteria.trim() || f.budget ? { study: { ...(f.criteria.trim() ? { criteria: f.criteria.trim() } : {}), ...(f.budget ? { trial_budget: Number(f.budget) } : {}) } } : {}) }),
       done: () => setF(empty) });
   };
   return (
     <form onSubmit={submit} aria-label={t("Propose hypothesis")} className="mt-4 grid gap-2 sm:grid-cols-2">
       <input className={FIELD} placeholder={t("Title")} maxLength={120} value={f.title} onChange={set("title")} />
-      <input className={`${FIELD} font-mono`} placeholder={t("Strategy version (sha256)")} value={f.strategy} onChange={set("strategy")} />
+      <input className={`${FIELD} font-mono`} placeholder={t("Strategy version (sha256), empty before one exists")} value={f.strategy} onChange={set("strategy")} />
       <textarea className={`${FIELD} sm:col-span-2`} placeholder={t("Mechanism: why it should hold")} maxLength={2000} value={f.mechanism} onChange={set("mechanism")} />
       <input className={`${FIELD} font-mono`} placeholder={t("Metric, e.g. sessions.asia.expectancy")} value={f.metric} onChange={set("metric")} />
       <div className="flex gap-2">
@@ -864,8 +868,10 @@ export function ProposeHypothesis({ ask, strategies }: { ask: Ask; strategies: s
         </select>
       </div>
       <textarea className={`${FIELD} sm:col-span-2`} placeholder={t("Falsification: the observation that rejects it")} maxLength={1000} value={f.falsification} onChange={set("falsification")} />
+      <textarea className={`${FIELD} sm:col-span-2`} placeholder={t("Criteria: baseline, data and what counts as passed, before the test")} maxLength={1000} value={f.criteria} onChange={set("criteria")} />
+      <input className={FIELD} type="number" min={1} max={100} placeholder={t("Counted trials at most")} value={f.budget} onChange={set("budget")} />
       <div className="sm:col-span-2">
-        <Button type="submit" tone="primary" disabled={!f.title.trim() || !f.mechanism.trim() || !f.falsification.trim() || !/^[0-9a-f]{64}$/.test(f.strategy)}><T>Propose hypothesis</T></Button>
+        <Button type="submit" tone="primary" disabled={!f.title.trim() || !f.mechanism.trim() || !f.falsification.trim() || (f.strategy !== "" && !/^[0-9a-f]{64}$/.test(f.strategy))}><T>Propose hypothesis</T></Button>
       </div>
     </form>
   );

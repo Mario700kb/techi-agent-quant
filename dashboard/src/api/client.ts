@@ -8,7 +8,7 @@
 import type { ActivationView, AgentOperations, FusionCapability, FusionOverviewView } from "./fusion2";
 import type { TradeChartView, ChartPortfolio, IntradayHalt } from "./charts";
 import type { ScalpActivation, ScalpingView } from "./scalping";
-import type { ConfirmatoryClaim, ConfirmatoryView, ConfirmatoryFrozen, ConfirmatoryExecution, ConfirmatoryResultSummary, ExecutionMonitor, ExecutionsActive, ProgramSummary, DataGovernance, FactorStudiesView, FactorStudy, FactorStudyInput, CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
+import type { RecordedStudies, ConfirmatoryClaim, ConfirmatoryView, ConfirmatoryFrozen, ConfirmatoryExecution, ConfirmatoryResultSummary, ExecutionMonitor, ExecutionsActive, ProgramSummary, DataGovernance, FactorStudiesView, FactorStudy, FactorStudyInput, CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
   BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ScalpStudyView, DecisionStatisticsView, ScorecardView, MalformedAnswers, MarketContextView, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
@@ -286,6 +286,7 @@ export const api = {
   // A5 research learning (diagnostics on read; hypotheses)
   researchDiagnostics: (id: string) => get<StrategyDiagnostics>(`/research/evidence/${encodeURIComponent(id)}/diagnostics`),
   researchLearning: () => get<ResearchLearning>("/research/learning"),
+  recordedStudies: () => get<RecordedStudies>("/research/knowledge"),
   researchDatasets: () => get<ResearchDatasets>("/research/datasets"),
   factorStudies: () => get<FactorStudiesView>("/research/factor-studies"),
   factorStudy: (key: string) => get<FactorStudy>(`/research/factor-studies/${encodeURIComponent(key)}`),
@@ -612,7 +613,7 @@ export const researchApi = {
   /** A cost estimate only: the API makes no AI call (paid research agents are not released). */
   estimateAgent: (body: { role: string; evidence_ids: string[]; model: string; budget_usd: number }) =>
     request<AgentEstimate>("POST", "/research/agents/estimate", undefined, body),
-  hypothesisStatus: (reauth: Reauth, key: string, body: { status: string; reason: string; evidence_refs: string[]; base_version: number }) =>
+  hypothesisStatus: (reauth: Reauth, key: string, body: { status: string; reason: string; evidence_refs: string[]; applies_to?: string[]; base_version: number }) =>
     request<HypothesisView>("POST", `/research/hypotheses/${encodeURIComponent(key)}/status`, undefined, { ...body, ...reauth }),
   /** AD-06: a DRAFT factor study (no job, no N); start counts every look in N_sel; nothing becomes a strategy. */
   createFactorStudy: (reauth: Reauth, body: FactorStudyInput) =>

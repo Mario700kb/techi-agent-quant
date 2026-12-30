@@ -69,6 +69,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     # A5 research learning (diagnostics on read; hypotheses as immutable versions)
     ("GET", f"{API}/research/evidence/{{evidence_id}}/diagnostics"): _R,
     ("GET", f"{API}/research/learning"): _R,
+    ("GET", f"{API}/research/knowledge"): _R,
     ("GET", f"{API}/research/hypotheses/{{key}}"): _R,
     ("POST", f"{API}/research/hypotheses"): _C,
     ("POST", f"{API}/research/hypotheses/{{key}}/status"): _C,

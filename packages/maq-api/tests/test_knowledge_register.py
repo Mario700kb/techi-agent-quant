@@ -23,7 +23,9 @@ def make(**change: Any) -> knowledge.Record:
         "id": "x.one", "title": "A title", "family": "scalping", "class": "variant", "status": "NO_GO", "status_text": "It is closed.",
         "date": "2026-12-21", "sources": [{"path": "docs/x.md", "section": None, "quote": "It was closed.", "sha256": "0" * 64}],
     }  # fmt: skip
-    return knowledge.Record.model_validate({**base, **change})
+    record = {**base, **change}
+    reasons = {} if record["class"] in knowledge._NOT_AN_IDEA else knowledge._REASONS.get(record["status"], {})
+    return knowledge.Record.model_validate({**({"reason_class": min(reasons)} if reasons else {}), **record})
 
 
 # ------------------------------------------------------------------ the schema
@@ -47,9 +49,17 @@ def test_a_record_that_breaks_a_rule_is_refused(change: dict[str, Any]) -> None:
         make(**change)
 
 
+def test_a_verdict_says_why_and_a_reason_fits_its_status() -> None:
+    assert make(reason_class="after_costs").reason_class == "after_costs"
+    for wrong in ({"reason_class": None}, {"reason_class": "go"}, {"reason_class": "blocked"}, {"status": "MEASURING", "reason_class": "no_power"},
+                  {"status": "INVALID", "limits": ["A fault."], "reason_class": "no_power"}, {"class": "technical_test", "reason_class": "after_costs"}):  # fmt: skip
+        with pytest.raises(ValidationError):
+            make(**wrong)
+
+
 def test_a_reason_makes_an_open_answer_valid() -> None:
     assert make(status="INCONCLUSIVE", limits=["Too few signals changed."]).limits
-    assert make(family="comex", visibility="status_only").visibility == "status_only"
+    assert make(family="comex", visibility="status_only", reason_class="not_stated").visibility == "status_only"
 
 
 # ------------------------------------------------------------------ a broken file
@@ -171,7 +181,12 @@ def test_search_filters_and_sorts() -> None:
     assert [r["date"] for r in everything["rows"]] == sorted(
         (r["date"] for r in everything["rows"]), reverse=True
     )
-    assert set(everything["rows"][0]) == {"id", "title", "class", "status", "date", "family"}
+    # a reason only beside a verdict that has one (OD-64)
+    assert all(
+        set(row) - {"reason_class"} == {"id", "title", "class", "status", "date", "family"}
+        and ("reason_class" in row) == (any(r.id == row["id"] and r.reason_class for r in RECORDS))
+        for row in everything["rows"]
+    )
     assert len(json.dumps(everything, ensure_ascii=False).encode()) < 20_000
     assert len(knowledge.search()["rows"]) == 20 and len(knowledge.search(limit=0)["rows"]) == 1
     assert set(ids(family="comex", status="INCONCLUSIVE")) == {"comex.filter-intraday"}

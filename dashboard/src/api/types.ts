@@ -3012,11 +3012,22 @@ export interface ComparisonRow {
   expectancy: number | null; win_rate: number | null; payoff_ratio: number | null; profit_factor: number | null; max_drawdown: number;
   mean_r: number | null; failure_reasons: string[]; learning_eligible: boolean;
 }
+export type StudyReason = "no_edge_before_costs" | "after_costs" | "overfitting" | "no_power" | "blocked" | "not_measured" | "void" | "not_stated" | "go";
+/** One recorded study, decision or defect of the reviewed register (OD-64). */
+export interface RecordedStudy {
+  id: string; title: string; class: string; status: string; date: string; family: string; reason_class?: StudyReason; status_text: string;
+  instrument: string | null; timeframes: string[];
+}
+export interface EndedFamily { key: string; title: string; state: "closed" | "parked"; decision: string; reopens_with: string; records: string[] }
+export interface RecordedStudies { format: "techi-knowledge-page/1"; records: RecordedStudy[]; families: EndedFamily[] }
+
 export type HypothesisStatus = "proposed" | "under_test" | "supported" | "rejected" | "retired";
 export interface HypothesisContent {
   format: "techi-hypothesis/1"; title: string; family?: string; mechanism: string;
   prediction: { metric: string; direction: string; size: number }; falsification: string; applies_to: string[];
   source: string; status: HypothesisStatus; status_reason?: string; evidence_refs: string[]; qualification: string;
+  /** how it will be judged, written before the test */
+  study?: { information?: string; baseline?: string; dataset?: string; criteria?: string; trial_budget?: number; stop_rule?: string };
 }
 export interface HypothesisView { key: string; version: number; versions?: number; created_at: string | null; created_by: string | null; note: string | null; content: HypothesisContent }
 export interface Lesson {
@@ -3170,7 +3181,7 @@ export interface QualificationView {
 }
 export interface HypothesisInput {
   title: string; family?: string; mechanism: string; prediction: { metric: string; direction: string; size: number };
-  falsification: string; applies_to: string[]; source: string; evidence_refs?: string[];
+  falsification: string; applies_to: string[]; source: string; evidence_refs?: string[]; study?: HypothesisContent["study"];
 }
 
 export interface AgentEstimate {
@@ -4128,7 +4139,7 @@ export interface AssistantCard {
   trials?: { before: AssistantTrials | null; after: AssistantTrials | null };
   diversity?: { level: "new" | "known_mechanism" | "tested_variant" | "not_checked"; same_mechanism?: number | null; records?: AssistantStudy[] };
   /** OD-62: read before anything is written or tested; the first three are the server's, the last the model's */
-  evidence?: { standing: string; baseline: string; closed_family?: string; new_information?: string | null; reason?: string };
+  evidence?: { standing: string; baseline: string; closed_family?: string; near_family?: string; new_information?: string | null; reason?: string };
   feasibility?: { possible: boolean; stages?: Record<string, { can_run: boolean; reason: string | null }> };
   action?: { campaign: string; action: "pause" | "resume" | "cancel" | "recovery" };
   base?: { release: string | null; settings_version: number | null };

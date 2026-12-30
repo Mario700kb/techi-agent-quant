@@ -1,7 +1,7 @@
 """Cost feasibility of a strategy study, BEFORE it runs. Arithmetic only: no market data, no result, no gate.
 
-DIAGNOSTIC (operator, 2026-12-23): nothing calls this and nothing depends on it. A study may go on after an objection; the
-sheet belongs into its preregistration. It answers three questions:
+DIAGNOSTIC (operator, 2026-12-23): no gate, engine or generator reads it. The assistant (OD-64) shows it to the operator before an idea
+costs a trial. A study may go on after an objection; the sheet belongs into its preregistration. It answers three questions:
 
 1. What do the costs take from one unit of planned risk, at the planned stop and under the cost stress?
 2. How large must the edge before costs be, and how often must a fixed target be hit, against no edge at all?
@@ -20,6 +20,8 @@ import json
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from statistics import NormalDist
 from typing import Any, Final
 
@@ -114,6 +116,37 @@ def sheet(plan: Plan) -> dict[str, Any]:
         objections.append("target_cannot_pay_the_stress")
     out["objections"] = objections
     return out
+
+
+#: the recorded cells of the feasibility map of gold (OD-63), copied from its result: ``test_evidence_first.py`` compares them
+MAP: Final = Path(__file__).with_name("feasibility_map.json")
+MAP_MINUTES: Final = {"M1": 1, "M5": 5, "M15": 15, "H1": 60, "H4": 240, "D1": 1440}
+SESSIONS: Final = ("asia", "asia_london", "london", "london_new_york", "new_york", "off_hours")
+
+
+@lru_cache(maxsize=1)
+def recorded_map() -> dict[str, Any]:
+    found: dict[str, Any] = json.loads(MAP.read_text(encoding="utf-8"))
+    return found
+
+
+def held_for(minutes: int, session: str | None = None) -> dict[str, Any]:
+    """What a gold trade that is held about ``minutes`` costs against the usual move of that time: the map's bar below and above it.
+    The economics follow the holding time, never the chart a rule is read on. It holds no direction: a low cost is no advantage."""
+    if not 1 <= minutes <= 1440:
+        raise ValueError("a holding time between 1 minute and 1 day")
+    if session is not None and session not in SESSIONS:
+        raise ValueError(f"session: one of {', '.join(SESSIONS)}")
+    below = max((k for k, v in MAP_MINUTES.items() if v <= minutes), key=MAP_MINUTES.__getitem__)
+    above = min((k for k, v in MAP_MINUTES.items() if v >= minutes), key=MAP_MINUTES.__getitem__)
+    kept, cells = recorded_map(), {}
+    for frame in dict.fromkeys((below, above)):
+        of = kept["cells"][frame]
+        name = session if session in of else "all"  # a day has no session, and no H4 bar opens in the Asia/London overlap
+        cells[frame] = {"session": name, "windows": of[name]}
+    return {"holding_minutes": minutes, "bars": cells, "plan_sha256": kept["plan_sha256"],
+            "read": "break_even is the share of trades that must go the right way to pay the cost of one such bar; null = not even all of them pay. "
+                    "years_at_55 and years_at_60: history needed to see a rule that is right that often, one trade a day; null = it does not pay"}  # fmt: skip
 
 
 def scalping_plan(

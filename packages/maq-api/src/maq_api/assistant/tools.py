@@ -557,6 +557,52 @@ def _record(_: Call, args: RecordArgs) -> Any:
         raise ToolRefused("studies_unreadable", str(error)[:200]) from None
 
 
+class IdeaArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    holding_minutes: int = Field(ge=1, le=1440, description="How long a trade is held on average. The economics follow this, not the chart")
+    session: Literal["asia", "asia_london", "london", "london_new_york", "new_york", "off_hours"] | None = None
+    timeframe: Literal["M1", "M5", "M15", "H1", "H4", "D1"] | None = Field(default=None, description="The chart the rule is read on")
+    style: Literal["scalping", "intraday"] | None = Field(default=None, description="A trade held for more than a day has no figures here")
+    mechanism: drafting.Mechanism | None = Field(default=None, description="The entry idea, if it has one of these names")
+    stop_bp: float | None = Field(default=None, gt=0, le=1000, description="Distance of the stop in basis points of the price (1 bp = 0.01 %)")
+    target_r: float | None = Field(default=None, gt=0, le=20, description="Target as a multiple of the planned loss")
+
+
+def _economics(_: Call, args: IdeaArgs) -> Any:
+    """What an idea about gold would have to earn before it costs a trial (OD-64): recorded figures and arithmetic, never a judgement of it."""
+    from maq_api.research import feasibility, knowledge
+
+    found = feasibility.held_for(args.holding_minutes, args.session)
+    ended = knowledge.ended_for("XAUUSD", args.timeframe, args.style, [args.mechanism] if args.mechanism else None)
+    out: dict[str, Any] = {"instrument": "XAUUSD", **found, "ended_families": [
+        {"title": e.family.title, "state": e.family.state, "decision": e.family.decision, "reopens_with": e.family.reopens_with, "studies": list(e.family.records),
+         "applies": "may apply, depends on " + "; ".join(e.open_points) if e.open_points else "yes"} for e in ended],
+        "ended_without_a_chart": [f"{f.title}: {f.decision}" for f in knowledge.without_a_chart("XAUUSD")]}  # fmt: skip
+    if args.mechanism:
+        out["studies_of_the_idea"] = [r["id"] for r in knowledge.related_to([args.mechanism], "XAUUSD", args.timeframe)[:12]]
+    if args.stop_bp is not None:
+        newest = next(iter(found["bars"].values()))["windows"]
+        cost = newest[max(newest)]
+        out["with_this_stop"] = {account: {k: v for k, v in feasibility.sheet(feasibility.Plan(
+            stop=args.stop_bp, spread=cost[account]["bp"], slippage=0, commission=0, target_r=args.target_r)).items() if k in ("cost_r", "gross_edge_needed_r", "win_rate")}
+            for account in ("raw", "standard")}  # fmt: skip
+    return {**out, "note": "Diagnosis only. It cannot say that an idea works, and a refusal here is not a tested result"}
+
+
+def _strategy_status(call: Call, args: StrategyArgs) -> Any:
+    from maq_api.factory import promotion
+    from maq_api.research import campaigns, lifecycle_trace
+
+    with call.ctx.database.session() as db:
+        if campaigns._spec_of(db, args.version_id) is None:
+            raise ToolRefused("unknown_strategy", "no registered version has this id")
+        way, chain = lifecycle_trace.trace(db, args.version_id), promotion.chain(db, args.version_id)
+        return {"version_id": args.version_id,
+                "research": pick(way, {"current_step": True, "by_step": True, "lifecycle_state": True, "next_required_action": True, "blocked_by": True}),
+                "to_paper_and_demo": pick(chain, {"state": True, "next": True, "steps": [{"key": True, "status": True, "detail": True}], "paper": True, "locks": True}),
+                "note": "A met step is a recorded fact; it is no permission to trade. PAPER and DEMO need the operator's decision on their pages"}  # fmt: skip
+
+
 TOOLS: Final[tuple[Tool, ...]] = (
     # the system
     Tool("get_system_status", "System status", "Health of the services, release, scheduler and safety locks.", _system),
@@ -602,6 +648,10 @@ TOOLS: Final[tuple[Tool, ...]] = (
     Tool("get_test_inputs", "Test inputs", "The registered datasets, costs and number of runs of a new test.", _datasets, permission="record", kinds=BOTH),
     Tool("get_learning_insights", "Lessons", "Development lessons and tested mechanisms for a version's instrument and timeframe.", _heavy(_lessons),
          permission="record", kinds=BOTH, args=StrategyArgs),
+    Tool("check_idea_economics", "Economics of an idea", "What a gold trade held this long costs against the usual move, how often it must be right, "
+         "which families are closed. Use it before any brief.", _economics, permission="record", args=IdeaArgs),
+    Tool("get_strategy_status", "Where a strategy stands", "One version's way: tests, robustness, qualification, PAPER; what blocks it and who acts next.",
+         _heavy(_strategy_status), permission="record", args=StrategyArgs),
     # recommendations: records, never a change
     Tool("list_recommendations", "Earlier recommendations", "What was recommended before, what the operator decided and how it ended.", recommend.earlier,
          permission="recommendations", args=recommend.ListArgs),

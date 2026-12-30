@@ -206,6 +206,60 @@ def _checks(session: Session, fields: Mapping[str, Any]) -> list[dict[str, Any]]
                             "message": x["text"], "message_msg": x["text_msg"]})  # fmt: skip
     except Exception as error:
         log.debug("campaign validation: objective check unreadable (%s)", type(error).__name__)
+    try:
+        out += _recorded(session, fields)
+    except Exception as error:
+        log.warning("campaign validation: the record of studies is unreadable (%s)", type(error).__name__)
+    return out
+
+
+def _recorded(session: Session, fields: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What the platform already knows about this market and idea (OD-64): ended families and earlier studies. Warnings for the operator;
+    they never refuse a campaign and never reach a generator."""
+    from maq_api.factory import mechanisms
+    from maq_api.messages import coded
+    from maq_api.research import campaigns, knowledge, styles
+
+    asked = fields.get("generation")
+    asked = asked if isinstance(asked, Mapping) else {}
+    style = str(asked["style"]) if asked.get("style") else None
+    seen: set[tuple[str, str, str]] = set()
+    out: list[dict[str, Any]] = []
+
+    def warn(check: str, field: str, code: str, **params: str | int) -> None:
+        text, message = coded(code, **params)
+        out.append({"check": check, "field": field, "message": text, "message_msg": message})
+
+    for field, versions in (("strategies", fields.get("strategies")), ("generation", asked.get("templates"))):
+        for version in versions if isinstance(versions, list) else []:
+            spec = campaigns._spec_of(session, str(version))
+            if spec is None:
+                continue
+            instrument, timeframe = str(spec.get("instrument")), str(spec.get("timeframe"))
+            # a template's own entry is replaced by the generator: only what holds for every entry idea counts there
+            triggers = mechanisms.classify(spec, mechanisms.LATEST)["core"] if field == "strategies" else []
+            # the campaign's style binds what is generated; a listed version keeps its own time limit
+            of = (style if field == "generation" else None) or ("scalping" if not styles.spec_problems("scalping", spec) else "not scalping")
+            for ended in knowledge.ended_for(instrument, timeframe, of, triggers):
+                family = ended.family
+                if (family.key, instrument, timeframe) not in seen:
+                    seen.add((family.key, instrument, timeframe))
+                    if ended.open_points:
+                        code = "knowledge.family_near"
+                    else:
+                        code = "knowledge.family_closed" if family.state == "closed" else "knowledge.family_parked"
+                    warn(f"closed_{family.key}_{instrument}_{timeframe}", field, code, timeframe=timeframe, family=family.title,
+                         decision=family.decision.split(":")[0])
+            words = [t for t in triggers if t in knowledge.TRIGGER_TERMS]
+            try:  # the ended families above need no register
+                related = knowledge.related_to(words, instrument, timeframe) if words else []
+            except knowledge.KnowledgeError as error:
+                log.warning("campaign validation: the register of studies is unreadable (%s)", type(error).__name__)
+                related = []
+            tested = [r for r in related if r["tested"] and r["same_instrument"] and r["same_timeframe"]]
+            if tested and ("studies", instrument, timeframe + ",".join(words)) not in seen:
+                seen.add(("studies", instrument, timeframe + ",".join(words)))
+                warn(f"studies_{str(version)[:8]}", field, "knowledge.earlier_studies", count=len(tested), timeframe=timeframe, version=str(version)[:8])
     return out
 
 

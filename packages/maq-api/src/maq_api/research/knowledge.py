@@ -17,6 +17,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
@@ -37,6 +38,11 @@ Class = Literal["registered_trial", "mechanism_study", "variant", "negative_cont
                 "decision", "known_defect"]  # fmt: skip
 Status = Literal["GO", "NO_GO", "REJECTED", "FAIL", "INCONCLUSIVE", "UNTESTED", "NOT_MEASURED", "INVALID", "DIAGNOSIS",
                  "MEASURING", "MIXED", "NOT_APPLICABLE"]  # fmt: skip
+#: why a question ended as it did (OD-64), beside the recorded status and never instead of it. ``no_edge_before_costs``: no advantage over zero or chance was
+#: shown before costs; ``after_costs``: something was there and the costs are larger; ``overfitting``: passed development, failed on other data;
+#: ``no_power``: too little data to answer; ``blocked``: data or licence; ``void``: a fault of the method; ``not_stated``: the source does not say,
+#: or the record gives its status only
+Reason = Literal["no_edge_before_costs", "after_costs", "overfitting", "no_power", "blocked", "not_measured", "void", "not_stated", "go"]  # fmt: skip
 #: what an entry idea is made of; closed, so that two studies of one idea are found under one word
 Term = Literal["agent_votes", "breakout", "calendar", "candle", "carry", "cross_market", "ema_cross", "exhaustion", "failed_breakout",
                "limit_entry", "mean_reversion", "momentum", "news", "opening_range", "order_flow", "oscillator", "pullback", "retest",
@@ -49,6 +55,7 @@ _SYMBOL: Final = "|".join(SYMBOLS)
 FAMILIES: Final[tuple[str, ...]] = get_args(Family)
 CLASSES: Final[tuple[str, ...]] = get_args(Class)
 STATUSES: Final[tuple[str, ...]] = get_args(Status)
+REASONS: Final[tuple[str, ...]] = get_args(Reason)
 TERMS: Final[tuple[str, ...]] = get_args(Term)
 TIMEFRAMES: Final[tuple[str, ...]] = get_args(Timeframe)
 
@@ -68,6 +75,10 @@ TRIGGER_TERMS: Final = MappingProxyType({
 TESTED: Final[frozenset[str]] = frozenset(
     {"GO", "NO_GO", "REJECTED", "FAIL", "INCONCLUSIVE", "DIAGNOSIS", "MIXED"}
 )
+#: the reasons a status may have; a status that is no verdict on an idea has none
+_REASONS: Final = {"GO": {"go"}, "INVALID": {"void"}, "MIXED": {"not_stated"}, "INCONCLUSIVE": {"no_power", "not_measured", "not_stated"},
+                   **{s: {"no_edge_before_costs", "after_costs", "overfitting", "not_stated"} for s in ("NO_GO", "REJECTED", "FAIL")},
+                   **{s: {"blocked", "not_measured"} for s in ("UNTESTED", "NOT_MEASURED")}}  # fmt: skip
 #: classes that say nothing about an entry idea
 _NOT_AN_IDEA: Final = frozenset(
     {"technical_test", "specification", "known_defect", "synthetic", "paper_result"}
@@ -113,6 +124,7 @@ class Record(_Closed):
     cls: Class = Field(alias="class")
     status: Status
     status_text: Text
+    reason_class: Reason | None = None
     date: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
     version: Text | None = None
     commit: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{7,40}$")] | None = None
@@ -136,6 +148,11 @@ class Record(_Closed):
     @model_validator(mode="after")
     def _rules(self) -> Self:
         figures = bool(self.figures or self.sample)
+        wanted = set() if self.cls in _NOT_AN_IDEA else _REASONS.get(self.status, set())
+        if (self.reason_class not in wanted) if wanted else (self.reason_class is not None):
+            raise ValueError(f"{self.id}: {self.status} cannot have the reason {self.reason_class}; {', '.join(sorted(wanted)) or 'none'}")
+        if self.visibility == "status_only" and self.reason_class in ("no_edge_before_costs", "after_costs", "overfitting"):
+            raise ValueError(f"{self.id}: a record that gives its status only does not say how it failed")
         if self.status in ("UNTESTED", "NOT_MEASURED") and figures:
             raise ValueError(f"{self.id}: {self.status} carries no figure and no sample")
         if self.status in ("INCONCLUSIVE", "INVALID") and not self.limits:
@@ -277,7 +294,7 @@ def _some_of(name: str, values: Asked, allowed: tuple[str, ...], change: Callabl
 
 def _row(record: Record) -> dict[str, Any]:
     return {"id": record.id, "title": record.title, "class": record.cls, "status": record.status, "date": record.date,
-            "family": record.family}  # fmt: skip
+            "family": record.family, **({"reason_class": record.reason_class} if record.reason_class else {})}  # fmt: skip
 
 
 def summary(record: Record) -> dict[str, Any]:
@@ -413,6 +430,105 @@ def related_to(
             )
         )
     return [row for _key, row in sorted(out, key=lambda x: x[0])]
+
+
+@dataclass(frozen=True)
+class ClosedFamily:
+    """A mechanism family that a decision or a study written down beforehand has ended. It informs the operator; it blocks nothing and
+    counts nothing: N stays with ``trial_ledger`` and ``lab_looks``."""
+
+    key: str
+    title: str
+    decision: str
+    reopens_with: str
+    records: tuple[str, ...]
+    instruments: tuple[str, ...] = ("XAUUSD",)
+    timeframes: tuple[str, ...] = ()  # empty: no chart of a strategy can carry it
+    style: str | None = None  # None: whatever the style
+    #: empty: whatever the entry idea; else one of these words of ``TERMS``. No trigger of the classifier carries ``cross_market`` or ``news``: those
+    #: two families are found only by a caller that names the word
+    terms: tuple[str, ...] = ()
+    state: Literal["closed", "parked"] = "closed"
+    #: selection units spent in the LAB, as ``LAB_LOOKS.jsonl`` holds them; None: spent elsewhere, or a study that gives its status only
+    lab_units: int | None = None
+
+
+_SIX: Final = ("XAUUSD", "EURUSD", "USDJPY", "US500", "DE40", "XTIUSD")
+#: reviewed by hand; only what a decision or a study's own rules say. A new entry needs both its decision and its records
+CLOSED: Final[tuple[ClosedFamily, ...]] = (
+    ClosedFamily("closed-candle-scalping", "Scalping on completed M1 and M5 candles", "OD-57: no new scalping study on completed M1 and M5 candles without the operator's own decision",
+                 "the operator's own decision, with a reason why its trades move much more than one usual bar", ("scalping.closed-candle-studies", "scalping.p6-p01-breakout"),
+                 timeframes=("M1", "M5"), style="scalping", lab_units=38),
+    ClosedFamily("tick-order", "The order of the ticks as an entry (T1, S7)", "OD-62: T1 ended as a NO-GO; no variant, no second run, no collection of ticks",
+                 "nothing on these ticks", ("scalping.t1-tick-order", "scalping.s7-tick-entry"), lab_units=4),
+    ClosedFamily("dollar-silver", "Gold against dollar and silver inside the day", "OD-50: no variant, no inversion, no new threshold", "nothing on these rules",
+                 ("intraday.usd-silver-a", "intraday.usd-silver-b"), timeframes=("H1",), terms=("cross_market",), lab_units=2),
+    ClosedFamily("opening-range", "The break of the first hour of the home session", "OD-55: closed for the six markets on M15 and H1, no variant", "nothing on this history",
+                 ("multi-asset.study-1-opening-range",), instruments=_SIX, timeframes=("M15", "H1"), terms=("opening_range",), lab_units=12),
+    ClosedFamily("volatility-forecast", "A better forecast of the next bar's size than ATR14", "OD-57: ATR14 stays, no variant, no module", "nothing on this history",
+                 ("volatility.next-bar-size",), instruments=_SIX, lab_units=7),
+    ClosedFamily("comex-flow", "Order flow of gold futures as a signal", "The study's own rule: the conditions are closed, no variant and no inverted signal",
+                 "a written licence for live use and new data", ("comex.flow-conditions",)),
+    ClosedFamily("news-stop-pair", "A pair of stop orders before US releases (R013-EV)", "The one confirmatory look failed and used up its period (OD-DATA-4)",
+                 "another mechanism with its own hypothesis", ("strategy-factory.r013-ev",), timeframes=("M1", "M5", "M15"), terms=("news",)),
+    ClosedFamily("trend-h4-d1", "Trend following on H4 and D1", "OD-56: parked", "longer history and dated financing", ("multi-asset.trend-h4-d1",),
+                 instruments=_SIX, timeframes=("H4", "D1"), terms=("trend_following",), state="parked"),
+)  # fmt: skip
+
+
+#: a trigger that covers more than the study of a family did: every session's range and yesterday's high and low, not the first hour alone
+BROADER: Final = MappingProxyType({"session_range_break": frozenset({"opening_range"})})
+
+
+@dataclass(frozen=True)
+class Ended:
+    """An ended family beside a new idea. ``open_points`` empty: the idea is in it. Else what would have to be known to say so."""
+
+    family: ClosedFamily
+    open_points: tuple[str, ...] = ()
+
+
+def ended_for(instrument: str, timeframe: str | None, style: str | None, triggers: Iterable[str] | None) -> list[Ended]:
+    """The ended families a new test touches, or may touch. None means "not known" and is never read as "no": ``style`` None and ``triggers``
+    None keep a family with the open point named. ``triggers``: words of ``TERMS`` or of the mechanism classifier; an empty list says that
+    only what holds for every entry idea counts. Families without a chart are not here (``without_a_chart``)."""
+    names = None if triggers is None else list(triggers)
+    sure = {t for n in names or () for t in TRIGGER_TERMS.get(n, (n,)) if t not in BROADER.get(n, ())}
+    broad = {t for n in names or () for t in BROADER.get(n, ())}
+    found = []
+    for f in CLOSED:
+        if instrument not in f.instruments or not f.timeframes or (timeframe is not None and timeframe not in f.timeframes):
+            continue
+        if f.style is not None and style is not None and style != f.style:
+            continue
+        if f.terms and names is not None and not (sure | broad).intersection(f.terms):
+            continue
+        points = [("the chart: " + ", ".join(f.timeframes)) if timeframe is None else "",
+                  f"the style: {f.style}" if f.style is not None and style is None else "",
+                  "the entry idea" if f.terms and names is None else "",
+                  "whether it is the same rule: this kind of entry covers more" if f.terms and names is not None and not sure.intersection(f.terms) else ""]  # fmt: skip
+        found.append(Ended(f, tuple(p for p in points if p)))
+    return found
+
+
+def closed_for(instrument: str, timeframe: str, style: str | None, triggers: Iterable[str] = ()) -> list[ClosedFamily]:
+    """The ended families a new test is certainly in."""
+    return [e.family for e in ended_for(instrument, timeframe, style, triggers) if not e.open_points]
+
+
+def without_a_chart(instrument: str) -> list[ClosedFamily]:
+    """Ended questions that no chart of a strategy carries: ticks, order flow, a forecast of size."""
+    return [f for f in CLOSED if instrument in f.instruments and not f.timeframes]
+
+
+def page() -> dict[str, Any]:
+    """The recorded studies with their verdicts and reasons, and the ended families, for the Learning page. A record that gives its status
+    only shows nothing else."""
+    shown = [{**_row(r), "status_text": r.status_text, "instrument": r.instrument if r.visibility != "status_only" else None,
+              "timeframes": list(r.timeframes) if r.visibility != "status_only" else []} for r in _newest(load())]  # fmt: skip
+    return {"format": "techi-knowledge-page/1", "records": shown,
+            "families": [{"key": f.key, "title": f.title, "state": f.state, "decision": f.decision, "reopens_with": f.reopens_with, "records": list(f.records)}
+                         for f in CLOSED]}  # fmt: skip
 
 
 def counts() -> dict[str, int]:

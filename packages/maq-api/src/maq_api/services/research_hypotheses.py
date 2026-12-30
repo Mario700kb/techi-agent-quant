@@ -10,6 +10,8 @@ Rules (fail closed):
 * ``supported`` and ``rejected`` need at least one accepted, learning-eligible evidence record of a strategy version
   it ``applies_to``; synthetic or unknown evidence is refused (never fabricated support);
 * status changes follow ``EDGES`` only; ``retired`` is final;
+* OD-64: an idea is written down BEFORE a strategy exists. ``applies_to`` may be empty while it is ``proposed`` (or ends there); a test needs
+  the versions it is about. ``study`` says beforehand how it will be judged; it is fixed with the first version and never edited;
 * "supported" is a research statement, never a qualification, promotion, PAPER or DEMO permission.
 The span classes of the design (D/V/C/H) wait for OD-18: until then every hypothesis records the evidence it cites,
 and nothing here is generator-visible.
@@ -42,6 +44,9 @@ SOURCES: Final = ("operator", "external_research", "mt5_research", "campaign_ai"
 DIRECTIONS: Final = ("increase", "decrease", "at_least", "at_most")
 QUALIFICATION: Final = "a hypothesis is never a qualification, promotion, PAPER or DEMO permission"
 SHA = re.compile(r"^[0-9a-f]{64}$")
+#: how the idea will be judged, written before the test; every text is optional, a budget is a number of counted trials
+STUDY_TEXT: Final = {"information": 500, "baseline": 500, "dataset": 200, "criteria": 1000, "stop_rule": 500}
+MAX_TRIALS: Final = 100
 _TEXT = {
     "title": 120,
     "family": 64,
@@ -55,9 +60,22 @@ def _bad(message: str, field: str) -> cv.VersionError:
     return cv.VersionError(422, "invalid_hypothesis", message, field)
 
 
+def _study(study: Any) -> None:
+    if study is None:
+        return
+    if not isinstance(study, dict) or not study or set(study) - {*STUDY_TEXT, "trial_budget"}:
+        raise _bad(f"study: {', '.join(STUDY_TEXT)}, trial_budget", "study")
+    for name, limit in STUDY_TEXT.items():
+        if name in study and (not isinstance(study[name], str) or not study[name].strip() or len(study[name]) > limit):
+            raise _bad(f"study.{name}: 1..{limit} characters", "study")
+    budget = study.get("trial_budget")
+    if "trial_budget" in study and (type(budget) is not int or not 1 <= budget <= MAX_TRIALS):
+        raise _bad(f"study.trial_budget: 1..{MAX_TRIALS} counted trials", "study")
+
+
 def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
     allowed = {"format", "title", "family", "mechanism", "prediction", "falsification", "applies_to", "source",
-               "status", "status_reason", "evidence_refs", "qualification"}  # fmt: skip
+               "status", "status_reason", "evidence_refs", "qualification", "study"}  # fmt: skip
     extra = set(content) - allowed
     if extra:
         raise _bad(f"unknown field {sorted(extra)[0]}", sorted(extra)[0])
@@ -84,12 +102,11 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
     if not isinstance(prediction["size"], int | float) or isinstance(prediction["size"], bool):
         raise _bad("prediction.size: a number", "prediction")
     applies = content.get("applies_to")
-    if (
-        not isinstance(applies, list)
-        or not applies
-        or not all(isinstance(a, str) and SHA.match(a) for a in applies)
-    ):
-        raise _bad("applies_to: one or more strategy version ids (sha256)", "applies_to")
+    if not isinstance(applies, list) or not all(isinstance(a, str) and SHA.match(a) for a in applies):
+        raise _bad("applies_to: strategy version ids (sha256)", "applies_to")
+    if not applies and content.get("status") in ("under_test", "supported", "rejected"):
+        raise _bad("applies_to: a test needs one or more strategy version ids (sha256)", "applies_to")
+    _study(content.get("study"))
     if content.get("source") not in SOURCES:
         raise _bad(f"source: one of {', '.join(SOURCES)}", "source")
     status = content.get("status")
@@ -137,7 +154,7 @@ def _key(session: Session) -> str:
 
 
 def create(session: Session, actor: str, body: dict[str, Any]) -> dict[str, Any]:
-    content = {**body, "format": FORMAT, "status": "proposed", "evidence_refs": body.get("evidence_refs") or [],
+    content = {"applies_to": [], **body, "format": FORMAT, "status": "proposed", "evidence_refs": body.get("evidence_refs") or [],
                "qualification": QUALIFICATION}  # fmt: skip
     content.pop("status_reason", None)
     row = cv.propose(session, actor, KIND, _key(session), content, note="hypothesis proposed")
@@ -145,7 +162,8 @@ def create(session: Session, actor: str, body: dict[str, Any]) -> dict[str, Any]
 
 
 def change_status(session: Session, actor: str, key: str, *, status: str, reason: str,
-                  evidence_refs: list[str], base_version: int) -> dict[str, Any]:  # fmt: skip
+                  evidence_refs: list[str], base_version: int, applies_to: list[str] | None = None) -> dict[str, Any]:  # fmt: skip
+    """``applies_to`` names the versions that were written for the idea, once: when its test begins. Nobody may choose them after a result."""
     latest = cv.latest_version(session, KIND, key)
     if latest == 0:
         raise cv.VersionError(404, "unknown_hypothesis", f"no hypothesis {key}")
@@ -153,7 +171,10 @@ def change_status(session: Session, actor: str, key: str, *, status: str, reason
     if status not in EDGES.get(str(current.get("status")), set()):
         raise cv.VersionError(409, "invalid_transition", f"{current.get('status')} -> {status} is not allowed",
                               "status")  # fmt: skip
+    if applies_to and (current.get("status"), status) != ("proposed", "under_test"):
+        raise _bad("applies_to: the versions are named when the test begins, never later", "applies_to")
     content = {**current, "status": status, "status_reason": reason,
+               "applies_to": sorted(set(current.get("applies_to") or []) | set(applies_to or [])),
                "evidence_refs": sorted(set(current.get("evidence_refs") or []) | set(evidence_refs))}  # fmt: skip
     row = cv.propose(session, actor, KIND, key, content, base_version=base_version,
                      note=f"hypothesis {current.get('status')} -> {status}")  # fmt: skip

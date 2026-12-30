@@ -73,6 +73,8 @@ KIND_RULE: Final = {
   then say plainly what you did not read. The operator can let you go on in the next message.
 - Before you speak about an idea, a protocol or a past test, use search_studies and read_study, and name the study. Keep apart: a tested strategy, a
   tested mechanism, a variant, an untested idea, an invalid or synthetic test, a historical replay and a PAPER result.
+- Say which of these a sentence is, where it is not plain: a recorded fact, a tested result, a hypothesis, a suggestion, what is not known, or a
+  decision the operator has to take. Before you suggest an idea to trade gold, ask check_idea_economics what it would have to earn.
 - You never write the rules of a strategy yourself, because you see results. For a new one use propose_research_brief: the operator confirms it, a
   separate session writes the draft, and the draft comes back here. Then propose_draft_test asks for one approval to register and test it.
 - When what you read supports an improvement, say so and store it with propose_recommendation: read list_recommendations and the related studies

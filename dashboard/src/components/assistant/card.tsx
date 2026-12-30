@@ -144,13 +144,14 @@ export function CardDetails({ task }: { task: AssistantTask }) {
       {evidence && (
         <Part title="Before anything is tested">
           <dl className="text-[13px]">
-            {evidence.closed_family && <Row label={t("Closed family")}>{st(evidence.closed_family)}</Row>}
+            {evidence.closed_family && <Row label={t("Ended family")}>{st(evidence.closed_family)}</Row>}
+            {evidence.near_family && <Row label={t("Close to an ended family")}>{st(evidence.near_family)}</Row>}
             {evidence.new_information !== undefined && <Row label={<>{t("What is new")}{evidence.new_information && written(task, "new_information") && <ByAi className="block w-fit" />}</>}><span className="whitespace-pre-wrap">{evidence.new_information ?? DASH}</span></Row>}
             {evidence.reason && <Row label={<>{t("Why this test")}{written(task, "evidence.reason") && <ByAi className="block w-fit" />}</>}><span className="whitespace-pre-wrap">{evidence.reason}</span></Row>}
             <Row label={t("Measured against")}>{st(evidence.baseline)}</Row>
             <Row label={t("Standing")}>{st(evidence.standing)}</Row>
           </dl>
-          <Others from={evidence} shown={["standing", "baseline", "closed_family", "new_information", "reason"]} />
+          <Others from={evidence} shown={["standing", "baseline", "closed_family", "near_family", "new_information", "reason"]} />
         </Part>
       )}
       {feasibility && (

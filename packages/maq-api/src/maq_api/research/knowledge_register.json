@@ -181,6 +181,7 @@
    "class": "mechanism_study",
    "status": "REJECTED",
    "status_text": "REJECTED: the breakout signals of protocol 6 were measured on their own over the next 5 and 15 minutes. No row pays its costs; in 2020-2021 the move is negative before costs too.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-25",
    "period": "2018-2019 and 2020-2021 (to 2021-12-01), HistData M1",
    "sample": "38 units and 40 executions in the whole study",
@@ -262,6 +263,7 @@
    "class": "mechanism_study",
    "status": "REJECTED",
    "status_text": "REJECTED: the pullback signals of protocol 6 were measured on their own over the next 5 and 15 minutes. The move is about zero before costs and no row pays its costs.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-25",
    "period": "2018-2019 and 2020-2021 (to 2021-12-01), HistData M1",
    "sample": "38 units and 40 executions in the whole study",
@@ -342,6 +344,7 @@
    "class": "mechanism_study",
    "status": "REJECTED",
    "status_text": "REJECTED: the reversion signals of protocol 6 were measured on their own over the next 5 and 15 minutes. It had the best move before costs, 14 % of its cost, and does not pass the correction for many tests.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-25",
    "period": "2018-2019 and 2020-2021 (to 2021-12-01), HistData M1",
    "sample": "38 units and 40 executions in the whole study",
@@ -470,6 +473,7 @@
    "class": "mechanism_study",
    "status": "REJECTED",
    "status_text": "REJECTED: a move of more than 1.5 ATR in three bars does not go on far enough to pay its costs.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-25",
    "period": "2019-01-14 to 2020-12-01 and 2024-01-08 to 2025-09-25, broker M5",
    "sample": "38 units and 40 executions in the whole study",
@@ -548,6 +552,7 @@
    "class": "mechanism_study",
    "status": "REJECTED",
    "status_text": "REJECTED: a close back inside the range after a false break moves a few hundredths of an ATR, far below its costs, and does not pass the correction.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-25",
    "period": "2019-01-14 to 2020-12-01 and 2024-01-08 to 2025-09-25, broker M5",
    "sample": "38 units and 40 executions in the whole study",
@@ -626,6 +631,7 @@
    "class": "mechanism_study",
    "status": "REJECTED",
    "status_text": "REJECTED: trading against a bar of more than 2.5 ATR loses before costs in most rows and after costs in all.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-25",
    "period": "2019-01-14 to 2020-12-01 and 2024-01-08 to 2025-09-25, broker M5",
    "sample": "38 units and 40 executions in the whole study",
@@ -706,6 +712,7 @@
    "class": "mechanism_study",
    "status": "REJECTED",
    "status_text": "REJECTED: a break of 20 bars after low volatility is negative or about zero before costs and far below zero after them.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-25",
    "period": "2019-01-14 to 2020-12-01 and 2024-01-08 to 2025-09-25, broker M5",
    "sample": "38 units and 40 executions in the whole study",
@@ -786,6 +793,7 @@
    "class": "mechanism_study",
    "status": "REJECTED",
    "status_text": "REJECTED: crossing back over EMA20 in the direction of the H1 trend is about zero before costs and negative after them.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-25",
    "period": "2019-01-14 to 2020-12-01 and 2024-01-08 to 2025-09-25, broker M5",
    "sample": "38 units and 40 executions in the whole study",
@@ -865,6 +873,7 @@
    "class": "negative_control",
    "status": "REJECTED",
    "status_text": "REJECTED, as a control should be. One of its rows passed the correction for many tests, which shows how large a chance result can be here; it is no lead.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-25",
    "period": "2019-01-14 to 2020-12-01 and 2024-01-08 to 2025-09-25, broker M5",
    "sample": "38 units and 40 executions in the whole study",
@@ -944,6 +953,7 @@
    "class": "registered_trial",
    "status": "NO_GO",
    "status_text": "The frozen rules of protocols 1 to 4, the baseline of the study: about zero before costs and clearly negative after them. Its report first showed a profit before costs; that formula was wrong.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-21",
    "sample": "3636 trades; 90 jobs in the whole study",
    "figures": [
@@ -1010,6 +1020,7 @@
    "class": "variant",
    "status": "NO_GO",
    "status_text": "NO-GO: seven stop distances, four from the ATR of M1 and three from the ATR of M5. All lose after costs and none has an edge before them.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-21",
    "sample": "3635 to 3807 trades a variant",
    "figures": [
@@ -1063,6 +1074,7 @@
    "class": "variant",
    "status": "NO_GO",
    "status_text": "NO-GO: a stop behind the last M1 swing still loses. The first report called it better than the baseline; the correction says that is not established.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-21",
    "sample": "4143 trades",
    "figures": [
@@ -1121,6 +1133,7 @@
    "class": "variant",
    "status": "NO_GO",
    "status_text": "NO-GO: asking a close further beyond the level changes almost nothing.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-21",
    "sample": "3657 and 3654 trades",
    "figures": [
@@ -1173,6 +1186,7 @@
    "class": "variant",
    "status": "NO_GO",
    "status_text": "NO-GO: waiting for a return to the broken level is worse than the baseline and negative before costs.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-21",
    "sample": "3419 and 3359 trades",
    "figures": [
@@ -1237,6 +1251,7 @@
    "class": "variant",
    "status": "NO_GO",
    "status_text": "NO-GO: the worst of the study, clearly negative before costs too.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-21",
    "sample": "2501 and 2477 trades",
    "figures": [
@@ -1300,6 +1315,7 @@
    "class": "variant",
    "status": "NO_GO",
    "status_text": "NO-GO: leaving out breakout and reversion changes almost nothing.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-21",
    "sample": "3709 trades",
    "figures": [
@@ -1352,6 +1368,7 @@
    "class": "variant",
    "status": "NO_GO",
    "status_text": "NO-GO: a volatility band, with and without the H1 trend, still loses after costs and is about zero before them.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-21",
    "sample": "3918 and 2164 trades",
    "figures": [
@@ -1415,6 +1432,7 @@
    "class": "registered_trial",
    "status": "NO_GO",
    "status_text": "NO-GO in all four units, for continuation and for reversal. The balance of up-ticks and down-ticks of the last 60 seconds says almost nothing about the next 1 or 5 minutes, far below the cost.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-29",
    "version": "techi-tick-order-study/1, plan fcd95177",
    "commit": "18a1504e",
@@ -1463,6 +1481,7 @@
    "class": "untested_hypothesis",
    "status": "UNTESTED",
    "status_text": "Closed on 2026-12-29 without a run of its own: T1 asked the question underneath it, whether the order of the ticks says more than the candle, and ended as a NO-GO. By the approved plan S7 ends with it and no ticks are collected.",
+   "reason_class": "blocked",
    "date": "2026-12-29",
    "instrument": "XAUUSD",
    "timeframes": [
@@ -1578,6 +1597,7 @@
    "class": "decision",
    "status": "NO_GO",
    "status_text": "Closed by decision: no new Scalping study on completed M1 and M5 candles and no protocol 7. All 32 rows with a real signal were excluded from break-even at the tested costs.",
+   "reason_class": "after_costs",
    "date": "2026-12-27",
    "sample": "32 rows of the edge study",
    "figures": [
@@ -1641,6 +1661,7 @@
    "class": "registered_trial",
    "status": "NO_GO",
    "status_text": "NO-GO: trading against an unconfirmed gold move lost before and after costs. The family is closed: no variant, no inversion, no new threshold.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-23",
    "sample": "224 trades",
    "figures": [
@@ -1716,6 +1737,7 @@
    "class": "registered_trial",
    "status": "NO_GO",
    "status_text": "NO-GO: gold that had not followed a dollar move did not catch up. It lost before and after costs, and with it the operator closed the family.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-23",
    "sample": "211 trades",
    "figures": [
@@ -1791,6 +1813,7 @@
    "class": "untested_hypothesis",
    "status": "UNTESTED",
    "status_text": "Never tested: the operator dropped the third hypothesis of the family before any run.",
+   "reason_class": "not_measured",
    "date": "2026-12-23",
    "instrument": "XAUUSD",
    "timeframes": [
@@ -1825,6 +1848,7 @@
    "class": "untested_hypothesis",
    "status": "UNTESTED",
    "status_text": "Planned on 2026-12-21 to ask how often the target is reached within the holding time and whether an exit by time is better. No result is recorded in the repository.",
+   "reason_class": "not_measured",
    "date": "2026-12-21",
    "instrument": "XAUUSD",
    "timeframes": [
@@ -1979,6 +2003,7 @@
    "class": "untested_hypothesis",
    "status": "UNTESTED",
    "status_text": "Written down but never run: both wait for the operator's approval of the data and of the paid calls.",
+   "reason_class": "not_measured",
    "date": "2026-11-30",
    "instrument": "XAUUSD",
    "mechanism_terms": [
@@ -2085,6 +2110,7 @@
    "class": "mechanism_study",
    "status": "NO_GO",
    "status_text": "NO-GO for all flow conditions: not tradable at these costs. They are closed, without a variant and without an inverted signal.",
+   "reason_class": "not_stated",
    "date": "2026-12-27",
    "timeframes": [
     "M5",
@@ -2129,6 +2155,7 @@
    "class": "mechanism_study",
    "status": "NO_GO",
    "status_text": "NO-GO: the flow did not pass as a filter of the fast test template.",
+   "reason_class": "not_stated",
    "date": "2026-12-27",
    "timeframes": [
     "M5"
@@ -2164,6 +2191,7 @@
    "class": "mechanism_study",
    "status": "INCONCLUSIVE",
    "status_text": "Inconclusive: neither shown nor excluded. The tests stay open and are not repeated on the same data.",
+   "reason_class": "no_power",
    "date": "2026-12-27",
    "timeframes": [
     "M15",
@@ -2207,6 +2235,7 @@
    "class": "untested_hypothesis",
    "status": "UNTESTED",
    "status_text": "Not run, and closed.",
+   "reason_class": "blocked",
    "date": "2026-12-27",
    "timeframes": [
     "M1"
@@ -2243,6 +2272,7 @@
    "class": "untested_hypothesis",
    "status": "NOT_MEASURED",
    "status_text": "Written as code for synthetic data only. Whether it is useful has not been measured, and real data are refused.",
+   "reason_class": "not_measured",
    "date": "2026-12-26",
    "mechanism_terms": [
     "order_flow"
@@ -2304,6 +2334,7 @@
    "class": "registered_trial",
    "status": "NO_GO",
    "status_text": "NO-GO on M15 and H1 and on each of six markets: leaving the first hour's range says a little more than chance and less than it costs. The rule is closed, no variant follows.",
+   "reason_class": "after_costs",
    "date": "2026-12-27",
    "version": "techi-multi-asset-study/1, plan 444138f8",
    "commit": "1b0825a",
@@ -2423,6 +2454,7 @@
    "class": "registered_trial",
    "status": "NO_GO",
    "status_text": "NO-GO by the first of three points: the forecast had to beat the best reference on gold and on four of five other markets, and did so on gold and three. ATR14 stays, no variant, no module.",
+   "reason_class": "not_stated",
    "date": "2026-12-27",
    "version": "techi-volatility-check/1, plan 948acd91",
    "commit": "47f7c53",
@@ -2492,6 +2524,7 @@
    "class": "untested_hypothesis",
    "status": "UNTESTED",
    "status_text": "Parked, not tested: the usable history is far too short to see a normal effect, and no dated swap history exists. It is reopened only with longer history and dated financing.",
+   "reason_class": "blocked",
    "date": "2026-12-27",
    "instrument": "XAUUSD, EURUSD, USDJPY, US500, DE40, XTIUSD",
    "timeframes": [
@@ -2528,6 +2561,7 @@
    "class": "untested_hypothesis",
    "status": "NOT_MEASURED",
    "status_text": "Not measured: planned and reviewed, then not run, because a true effect would have been found too seldom. It comes back only with new information.",
+   "reason_class": "not_measured",
    "date": "2026-12-27",
    "instrument": "US500, DE40",
    "timeframes": [],
@@ -2568,6 +2602,7 @@
    "class": "untested_hypothesis",
    "status": "NOT_MEASURED",
    "status_text": "Not measured: too little of the published effect would be left after cost.",
+   "reason_class": "not_measured",
    "date": "2026-12-27",
    "instrument": "USDJPY",
    "timeframes": [
@@ -2610,6 +2645,7 @@
    "class": "untested_hypothesis",
    "status": "NOT_MEASURED",
    "status_text": "Not measured: the published effect is below what is needed here, and none was measured after May 2018.",
+   "reason_class": "not_measured",
    "date": "2026-12-27",
    "instrument": "US500",
    "timeframes": [],
@@ -2650,6 +2686,7 @@
    "class": "untested_hypothesis",
    "status": "NOT_MEASURED",
    "status_text": "Not measured: the published effect is below what is needed here.",
+   "reason_class": "not_measured",
    "date": "2026-12-27",
    "instrument": "US500",
    "timeframes": [],
@@ -2690,6 +2727,7 @@
    "class": "untested_hypothesis",
    "status": "NOT_MEASURED",
    "status_text": "Not measured: the published effect is below what is needed here.",
+   "reason_class": "not_measured",
    "date": "2026-12-27",
    "instrument": "EURUSD, USDJPY",
    "timeframes": [],
@@ -2964,6 +3002,7 @@
    "class": "registered_trial",
    "status": "FAIL",
    "status_text": "No run passed. The research result on that date: no component had shown an edge.",
+   "reason_class": "not_stated",
    "date": "2026-11-28",
    "sample": "270 runs",
    "instrument": "XAUUSD",
@@ -2990,6 +3029,7 @@
    "class": "registered_trial",
    "status": "REJECTED",
    "status_text": "REJECTED: both versions failed the development gates.",
+   "reason_class": "not_stated",
    "date": "2026-12-04",
    "version": "B3 wave 1, H1, two versions",
    "sample": "2 versions, each with base and stressed costs",
@@ -3037,6 +3077,7 @@
    "class": "registered_trial",
    "status": "REJECTED",
    "status_text": "REJECTED: both versions failed the first three gates and were negative before costs.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-04",
    "version": "B3 wave 1, H3, two versions",
    "sample": "2 versions, each with base and stressed costs",
@@ -3093,6 +3134,7 @@
    "class": "registered_trial",
    "status": "REJECTED",
    "status_text": "REJECTED: one version passed the first two gates at base costs but failed under stressed costs.",
+   "reason_class": "after_costs",
    "date": "2026-12-04",
    "version": "B3 wave 1, H5, two versions",
    "sample": "2 versions, each with base and stressed costs",
@@ -3143,6 +3185,7 @@
    "class": "invalid_experiment",
    "status": "INVALID",
    "status_text": "Its recorded answer NO_QUALIFIED_CANDIDATE could not be supported: 8 of 12 backtests failed for technical reasons. The recovery rc-0003 completed the evaluation on the same day.",
+   "reason_class": "void",
    "date": "2026-12-04",
    "sample": "12 backtests, 8 of them failed technically",
    "instrument": "XAUUSD",
@@ -3178,6 +3221,7 @@
    "class": "registered_trial",
    "status": "FAIL",
    "status_text": "Both failed. 0773f5bd passed development and failed robustness on 2019-2020; 989f6590 failed development under the corrected method and failed robustness too.",
+   "reason_class": "not_stated",
    "date": "2026-12-21",
    "period": "robustness 2019-01-13 to 2020-12-01",
    "sample": "0773f5bd: 320 trades; 989f6590: 332 trades",
@@ -3227,6 +3271,7 @@
    "class": "registered_trial",
    "status": "REJECTED",
    "status_text": "Complete, no qualified candidate: every version failed development. 14 of 20 were profitable but below the best random strategies. Accepted by the operator as a completed campaign.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-08",
    "sample": "20 versions, 40 of 40 jobs",
    "instrument": "XAUUSD",
@@ -3259,6 +3304,7 @@
    "class": "registered_trial",
    "status": "REJECTED",
    "status_text": "Both complete without a qualified candidate: every formally tested version failed development, each at gate G2 at least.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-12",
    "period": "search 2024, selection 2025 to 2025-09-25",
    "sample": "100 and 900 screened members; 1 and 7 versions tested formally",
@@ -3300,6 +3346,7 @@
    "class": "mechanism_study",
    "status": "NO_GO",
    "status_text": "No discovery and no promising factor after the correction for all tests.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-14",
    "version": "fs-0001, protocol 9f02ae64",
    "sample": "72 looks",
@@ -3346,6 +3393,7 @@
    "class": "registered_trial",
    "status": "FAIL",
    "status_text": "The one confirmatory look failed and used up the years 2010-2017. The result, its claim and every trial count stay as they are.",
+   "reason_class": "not_stated",
    "date": "2026-12-15",
    "version": "techi-r013ev/1, claim g4c-0001",
    "period": "2010-01-01 to 2017-12-01, HistData ticks",
@@ -3387,6 +3435,7 @@
    "class": "registered_trial",
    "status": "FAIL",
    "status_text": "Both failed and are not qualified. The technical acceptance passed.",
+   "reason_class": "not_stated",
    "date": "2026-11-28",
    "period": "July 2026",
    "figures": [
@@ -3465,6 +3514,7 @@
    "class": "invalid_experiment",
    "status": "INCONCLUSIVE",
    "status_text": "Ended without a result: the provider refused the request before the model ran. No version, no trial and no lesson came from it.",
+   "reason_class": "not_measured",
    "date": "2026-12-25",
    "version": "techi-generator/9",
    "instrument": "XAUUSD",
@@ -3629,6 +3679,7 @@
    "class": "registered_trial",
    "status": "MIXED",
    "status_text": "Mixed, not a clean GO: smaller drawdowns than holding the coins, but no established advantage over simply holding less for BTC. ETH with the system's sizing passed all three points. Its hold-out is spent.",
+   "reason_class": "not_stated",
    "date": "2026-11-22",
    "period": "2018-03-07 to 2026-11-21, hold-out from 2024-01-01",
    "sample": "12 rules, 2 coins, 2 sizings",
@@ -3706,6 +3757,123 @@
      "quote": "The comparison of the three ledgers (rule vs veto vs AI-first) is read only after the period.",
      "hash_of": "section",
      "sha256": "eb66afe8ee72748aec331ef038ee502ef892ca3fccbf7ee64c842694741ea08d"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.economic-surprise",
+   "title": "Gold 5 to 60 minutes after a US release, in the direction of the economic surprise",
+   "family": "edge_discovery",
+   "class": "untested_hypothesis",
+   "status": "NOT_MEASURED",
+   "status_text": "Refused before a trial: the smallest effect the history can show is larger than the published one, and no consensus series as it stood at the time is available.",
+   "reason_class": "not_measured",
+   "date": "2026-12-30",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M5",
+    "M15",
+    "H1"
+   ],
+   "mechanism_terms": [
+    "news",
+    "calendar"
+   ],
+   "limits": [
+    "The calendar history of the terminal is corrected afterwards.",
+    "The first minutes, where most of the reaction lies, are not part of the question."
+   ],
+   "does_not_say": [
+    "It is not a NO-GO: no price was read.",
+    "It says nothing about the stop pair before a release (R013-EV)."
+   ],
+   "related": [
+    "strategy-factory.r013-ev"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_2.md",
+     "section": "3. Economic surprise after US releases",
+     "quote": "Not worth a trial on the history we have. This is not a NO-GO: nothing was measured and no price was read.",
+     "hash_of": "section",
+     "sha256": "2ffd589270bd02f7471a44694e47097d4efdbb05e06c5cbf4e5514a80e7fa311"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.swing-level-burst",
+   "title": "The burst while a swing level is being crossed, entered by a resting stop order",
+   "family": "edge_discovery",
+   "class": "untested_hypothesis",
+   "status": "NOT_MEASURED",
+   "status_text": "Read from public gold robots, never tested here. The published effect on currencies is far below our cost, so no trial is recommended.",
+   "reason_class": "not_measured",
+   "date": "2026-12-30",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1"
+   ],
+   "mechanism_terms": [
+    "breakout"
+   ],
+   "limits": [
+    "A test on third-party ticks could exclude it and never confirm it: our own fills are unknown."
+   ],
+   "does_not_say": [
+    "The breakout studies entered after the close of the bar; they are another entry."
+   ],
+   "related": [
+    "scalping.t1-tick-order",
+    "scalping.p6-p01-breakout"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_2.md",
+     "section": "2. Public gold robots (public pages, read on 2026-12-30)",
+     "quote": "Recorded as not measured, not recommended.",
+     "hash_of": "section",
+     "sha256": "eef7bff4ed34916fc0a9e63b05b79a5bc76842404a4bbebcf406223c6b8e7ca5"
+    }
+   ]
+  },
+  {
+   "id": "scalping.t2-tick-burst",
+   "title": "T2: what follows a burst of ticks inside 15 seconds?",
+   "family": "scalping",
+   "class": "untested_hypothesis",
+   "status": "UNTESTED",
+   "status_text": "The plan is written, reviewed and sealed. The one run on history needs the operator's approval by its sha256.",
+   "reason_class": "not_measured",
+   "date": "2026-12-30",
+   "version": "techi-burst-study/1",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "mechanism_terms": [
+    "momentum",
+    "exhaustion",
+    "volatility_expansion"
+   ],
+   "limits": [
+    "Ticks of another feed than our broker's.",
+    "London 07:00 to 20:00 only."
+   ],
+   "does_not_say": [
+    "Nothing was measured yet."
+   ],
+   "related": [
+    "scalping.t1-tick-order",
+    "scalping.edge-s03-shock-reversion"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_2.md",
+     "section": "5. ProScalping: what can still be asked",
+     "quote": "The run needs the operator's approval of the exact plan sha256.",
+     "hash_of": "section",
+     "sha256": "77b4efe575913eae33f4fed5594b0cb73596002c8490eed6f29171ee9a61c2ae"
     }
    ]
   }
