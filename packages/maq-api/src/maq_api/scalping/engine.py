@@ -499,14 +499,22 @@ class Engine:
             if reason is None and (facts.get("broker_server") != self.server() or facts.get("source", self.source()) != self.source()):
                 reason = "quote_source_changed"
             if reason is None:
-                if blockers or market is None or market.quote_time <= p.signal_quote_time or market.spread > config.max_spread:
+                if blockers or market is None or not self._reached(p, market) or market.spread > config.max_spread:
                     continue
                 reason = self._fill_problem(db, row, p, market, config, limits, now)
             if reason is not None:
                 changed |= ledger.cancel(db, p, reason, now, self.why([reason]))
             else:
-                changed |= ledger.fill(db, p, market, config, now, server=self.server())  # type: ignore[arg-type]
+                changed |= ledger.fill(db, p, market, config, now, server=self.server(), decided=self._decided(p))  # type: ignore[arg-type]
         return changed
+
+    def _reached(self, p: ScalpPosition, market: Market) -> bool:
+        """Whether this quote may fill the intent. Versions 1 to 6: any quote newer than the signal's, also one made before the decision."""
+        return market.quote_time > p.signal_quote_time
+
+    def _decided(self, p: ScalpPosition) -> datetime | None:
+        """When the decision was stored, for the record of the entry. Only version 7 knows it."""
+        return None
 
     def _fill_problem(self, db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, config: ScalpingConfig,
                       limits: Limits, now: datetime) -> str | None:  # fmt: skip

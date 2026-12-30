@@ -625,7 +625,7 @@ TOOLS: Final[tuple[Tool, ...]] = (
          args=reads.TradesArgs),
     Tool("get_scalping_signals", "Scalping signals", "Accepted and refused signals of a period by reason.", reads.scalping_signals, permission="trading",
          args=reads.SignalsArgs),
-    Tool("get_scalping_protocols", "Scalping rules", "The recorded rules of protocols 1 to 6 and which one runs. No results.", reads.scalping_protocols,
+    Tool("get_scalping_protocols", "Scalping rules", "The recorded rules of protocols 1 to 7 and which one runs. No results.", reads.scalping_protocols,
          permission="trading", args=reads.ProtocolArgs),
     Tool("get_risk_status", "Risk", "Limits, exposure, emergency stop and refusal reasons.", _risk, permission="trading"),
     Tool("get_market_context", "Market sessions and events", "Open sessions and official US releases. No prices.", _market, permission="trading"),

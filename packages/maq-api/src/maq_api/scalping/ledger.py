@@ -289,8 +289,9 @@ def cancel(db: Session, p: ScalpPosition, reason: str, now: datetime, facts: dic
 
 
 def fill(db: Session, p: ScalpPosition, market: Market, config: ScalpingConfig, now: datetime,
-         server: str | None = None) -> bool:  # fmt: skip
-    """The virtual fill at the first later executable quote: the ask plus slippage for a BUY, the bid minus it for a SELL."""
+         server: str | None = None, decided: datetime | None = None) -> bool:  # fmt: skip
+    """The virtual fill at the first later executable quote: the ask plus slippage for a BUY, the bid minus it for a SELL.
+    ``decided`` (version 7): when the decision was stored, kept with the event so that the entry can be checked later."""
     entry = market.entry_fill(p.side, config.slippage_per_side)
     sign = 1.0 if p.side == "BUY" else -1.0
     if not _move(db, p, "reserved", status="open", entry_bid=market.bid, entry_ask=market.ask,
@@ -302,7 +303,8 @@ def fill(db: Session, p: ScalpPosition, market: Market, config: ScalpingConfig, 
                  best_price=market.exit_side(p.side), worst_price=market.exit_side(p.side),
                  details={**(p.details or {}), "broker_server": server, **({"tick": dict(market.mark)} if market.mark else {})}):  # fmt: skip
         return False
-    event(db, now, "position", "opened", entity=p.id, details={"latency_s": round((now - p.reserved_at).total_seconds(), 1)})
+    event(db, now, "position", "opened", entity=p.id, details={"latency_s": round((now - p.reserved_at).total_seconds(), 1),
+                                                               **({"decided_at": decided.isoformat()} if decided is not None else {})})  # fmt: skip
     return True
 
 

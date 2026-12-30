@@ -38,6 +38,7 @@ PROTOCOLS: Final[dict[int, tuple[str, str, dict[str, Any]]]] = {
     4: (protocol.EXPERIMENT_V4, protocol.PROTOCOL_V4_SHA256, protocol.PROTOCOL_V4),
     5: (protocol.EXPERIMENT_V5, protocol.PROTOCOL_V5_SHA256, protocol.PROTOCOL_V5),
     6: (protocol.EXPERIMENT_V6, protocol.PROTOCOL_V6_SHA256, protocol.PROTOCOL_V6),
+    7: (protocol.EXPERIMENT_V7, protocol.PROTOCOL_V7_SHA256, protocol.PROTOCOL_V7),
 }
 VERSION_OF: Final = {sha: version for version, (_, sha, _) in PROTOCOLS.items()}
 
@@ -255,7 +256,7 @@ def groups(db: Session, period: Sequence[Span], known: Mapping[str, Experiment],
 
 def fills(db: Session, period: Sequence[Span], known: Mapping[str, Experiment], *, version: int | None = None, strategy: str | None = None,
           side: str | None = None) -> list[dict[str, Any]]:  # fmt: skip
-    """How the virtual entries were filled, by experiment and evidence. A fill needs a quote newer than the signal's, not newer than the decision, and no
+    """How the virtual entries were filled, by experiment and evidence. Up to protocol 6 a fill needs a quote newer than the signal's, not newer than the decision, and no
     order time is modelled: ``quote_before_decision`` counts the fills an order would hardly have had
     (broker's clock against the server's: the count moves with their difference). ``moved_against``: money between the
     signal's side of the quote and the entry's, more is worse; the modelled slippage is not in it."""

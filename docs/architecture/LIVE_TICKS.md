@@ -1,7 +1,7 @@
 # Live ticks of the scalping terminal (MT-4)
 
 **State 2026-12-30:** in production since v03.28.0-rc1 (2026-12-20). The ticks of *****870 are read, judged and measured (`tick_hour`); an activation offers
-protocol 6 (OD-52), which keeps the tick rules described here. This page was written for protocol 3.
+protocol 6 (OD-52), which keeps the tick rules described here. A release with OD-65 (not installed yet) offers protocol 7: only a tick from at least 0.25 s after the stored decision fills an entry. This page was written for protocol 3.
 
 **Changed after v03.44.0 (OD-64, not installed yet):** the delays and spreads of an hour come from an even random sample of up to 60 000 ticks, not from its first 60 000; such an hour carries `"sample": "even"`. The limits of the
 activation gate are unchanged, but a busier hour can be judged differently from before, and for seven days hours of both kinds are counted together. A running experiment does not read them.

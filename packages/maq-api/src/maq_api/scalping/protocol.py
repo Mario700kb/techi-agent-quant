@@ -233,19 +233,41 @@ PROTOCOL_V6: Final[dict[str, Any]] = {
                            "limits, positions and results; none is pooled with these",
 }  # fmt: skip
 PROTOCOL_V6_SHA256: Final = cv.sha256(PROTOCOL_V6)
+
+# ---------------------------------------------------------------- version 7: no entry at a price from before the decision (OD-65, 2026-12-30)
+EXPERIMENT_V7: Final = "SQ-XAU-SCALP-PAPER-07"
+ORDER_SECONDS: Final = 0.25  # from the stored decision to the broker: the assumption of the recorded Raw cost profile, never measured
+PROTOCOL_V7: Final[dict[str, Any]] = {
+    **PROTOCOL_V6, "format": "techi-scalping-paper-protocol/7", "key": EXPERIMENT_V7,
+    "question": "What does the unchanged strategy of version 6 give when an entry can no longer use a price from before its own decision?",
+    "fills": {**PROTOCOL_V6["fills"],
+              "entry": f"the latest tick when the engine runs after the order would have arrived: the broker's time of the tick and its arrival here "
+                       f"are both at least {ORDER_SECONDS:g} s after the decision was stored (the end of the pass that reserved it, never its start), and it is at most {MAX_ENTRY_AGE_SECONDS:g} s old: ask (BUY) or bid (SELL) plus "
+                       "slippage. An earlier tick never fills; without a later one the intent expires"},
+    "order_time": f"{ORDER_SECONDS:g} s is a modelled assumption. No order of ours was ever sent, so no real order time, rejection or slippage is known",
+    "strategy": "the signals, entry check, sizing rule, stop and target distances, exits, costs, sessions, live conditions and risk limits of "
+                "version 6, unchanged; only the tick that may fill an entry differs",
+    "reading": "a test of operation with virtual money; no edge is claimed. Entries of versions 3 to 6 could use a tick from before the decision, "
+               "so their results are never pooled with these",
+    "earlier_experiments": f"{EXPERIMENT_V1}, {EXPERIMENT}, {EXPERIMENT_V3}, {EXPERIMENT_V4}, {EXPERIMENT_V5} and {EXPERIMENT_V6} keep their own "
+                           "protocols, limits, positions and results; none is pooled with these",
+}  # fmt: skip
+PROTOCOL_V7_SHA256: Final = cv.sha256(PROTOCOL_V7)
 #: Judged on every tick.
-TICKED: Final = frozenset({PROTOCOL_V3_SHA256, PROTOCOL_V4_SHA256, PROTOCOL_V5_SHA256, PROTOCOL_V6_SHA256})
+TICKED: Final = frozenset({PROTOCOL_V3_SHA256, PROTOCOL_V4_SHA256, PROTOCOL_V5_SHA256, PROTOCOL_V6_SHA256, PROTOCOL_V7_SHA256})
 #: The broker's sessions, the live conditions and the loss budget per session.
-SESSIONED: Final = frozenset({PROTOCOL_V4_SHA256, PROTOCOL_V5_SHA256, PROTOCOL_V6_SHA256})
+SESSIONED: Final = frozenset({PROTOCOL_V4_SHA256, PROTOCOL_V5_SHA256, PROTOCOL_V6_SHA256, PROTOCOL_V7_SHA256})
 #: Risk limited by the experiment's own configuration only.
-OWN_LIMITS: Final = frozenset({PROTOCOL_V5_SHA256, PROTOCOL_V6_SHA256})
+OWN_LIMITS: Final = frozenset({PROTOCOL_V5_SHA256, PROTOCOL_V6_SHA256, PROTOCOL_V7_SHA256})
 #: Activated whatever the hours before it measured; the measurement is recorded.
-UNGATED_COVERAGE: Final = frozenset({PROTOCOL_V5_SHA256, PROTOCOL_V6_SHA256})
+UNGATED_COVERAGE: Final = frozenset({PROTOCOL_V5_SHA256, PROTOCOL_V6_SHA256, PROTOCOL_V7_SHA256})
 #: The second signals, and the price of every entry checked against its plan.
-CHECKED_ENTRY: Final = frozenset({PROTOCOL_V6_SHA256})
+CHECKED_ENTRY: Final = frozenset({PROTOCOL_V6_SHA256, PROTOCOL_V7_SHA256})
+#: An entry only at a tick from after the decision and the modelled time of an order.
+AFTER_ORDER: Final = frozenset({PROTOCOL_V7_SHA256})
 #: The terminal each known protocol reads. A release that does not know an experiment's protocol ends the experiment.
 TERMINALS: Final[dict[str, str]] = {PROTOCOL_V1_SHA256: PRIMARY, PROTOCOL_SHA256: EA_SCALPING, PROTOCOL_V3_SHA256: EA_SCALPING,
-                                    PROTOCOL_V4_SHA256: EA_SCALPING, PROTOCOL_V5_SHA256: EA_SCALPING, PROTOCOL_V6_SHA256: EA_SCALPING}  # fmt: skip
+                                    PROTOCOL_V4_SHA256: EA_SCALPING, PROTOCOL_V5_SHA256: EA_SCALPING, PROTOCOL_V6_SHA256: EA_SCALPING, PROTOCOL_V7_SHA256: EA_SCALPING}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -258,10 +280,10 @@ class Offer:
 
 
 def offered(settings: Any) -> Offer:
-    """Protocol 2, or when the server allows the tick protocol, version 6 (OD-52, operator 2026-12-24). Versions 1 and 3 to 5 can no
-    longer be activated; a running experiment of version 3, 4 or 5 goes on to its end."""
+    """Protocol 2, or when the server allows the tick protocol, version 7 (OD-65). Versions 1 and 3 to 6 can no longer be activated; a running
+    experiment of version 3 to 6 goes on to its end with its own rules."""
     if getattr(settings, "scalping_tick_protocol", False):
-        return Offer(EXPERIMENT_V6, PROTOCOL_V6_SHA256, PROTOCOL_V6)
+        return Offer(EXPERIMENT_V7, PROTOCOL_V7_SHA256, PROTOCOL_V7)
     return Offer(EXPERIMENT, PROTOCOL_SHA256, PROTOCOL)
 
 
@@ -333,6 +355,11 @@ def good_tick_hour(hour: Mapping[str, Any]) -> bool:
     seconds, audit = int(hour.get("open_seconds") or 0), hour.get("audit") or {}
     expected, missing = int(audit.get("expected") or 0), int(audit.get("missing") or 0) + int(audit.get("extra") or 0)
     if not {"missing", "extra"} <= audit.keys() or "longest_outage_s" not in hour:
+        return False
+    # a tick from the future means a wrong clock, never a fast one. An hour recorded before 2026-12-31 does not count them: then its median tells
+    ahead, middle = hour.get("ticks_ahead"), (hour.get("broker_to_api_ms") or {}).get("p50")
+    clock_ok = ahead == 0 if ahead is not None else middle is not None and float(middle) >= -MAX_CLOCK_AHEAD_SECONDS * 1000
+    if not clock_ok:
         return False
     outage, spreads = hour.get("longest_outage_s"), [q.get("p95") for q in (hour.get("spread_bps_by_session") or {}).values()]
     return (complete_tick_hour(hour) and int(hour.get("ticks") or 0) >= limit["ticks_per_hour_min"] and hour.get("losses") == limit["losses_per_hour_max"]
@@ -453,7 +480,7 @@ def gates(db: Session, ctx: Any, now: datetime, *, cached: bool = False) -> list
          else "no current quote from this terminal")  # fmt: skip
     if ticks:
         feed = ctx.tick_feed
-        problem = "this server does not follow the terminal's live ticks" if feed is None else feed.problem()
+        problem = "this server does not follow the terminal's live ticks" if feed is None else feed.problem() or feed.clock_ahead(MAX_CLOCK_AHEAD_SECONDS)
         if problem is None and source is not None and feed.source() != {k: source.as_dict()[k] for k in feed.source()}:
             problem = "the stream and the price monitor are not on the same account"
         gate("tick_stream", "Live tick stream of its own terminal", problem is None, problem or "")

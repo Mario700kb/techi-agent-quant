@@ -82,10 +82,17 @@ holds until the next session.
 - Holding time: it must end before the daily close, so 4 hours leave about 18 hours for entries, 12 hours about 10.
 - The virtual account has no reset: a balance of 0 or less halts the run.
 
+## Protocol 7 (operator decision 2026-12-30, OD-65)
+
+`SQ-XAU-SCALP-PAPER-07`, sha256 `d645bca1888badd9c47d098e46016d564f51efe442f621e9991ff697fbfe3871`, offered instead of protocol 6 by a release that holds it. It starts only when the operator activates it. A running protocol 6 goes on to its end with its own rules.
+**One difference:** an entry fills only at a tick that the broker made, and that arrived here, at least 0.25 s after the decision was stored, the end of the pass and not its start (`protocol.ORDER_SECONDS`, `TickEngine._reached`). Up to protocol 6 any tick newer than the signal's could fill it, also one from before the decision.
+Both clocks are asked because they differ. Without such a tick the intent expires. Signals, entry check, sizing, exits, costs, sessions, live conditions and limits are those of protocol 6. No order of ours was ever sent: 0.25 s is an assumption, and real slippage stays unknown.
+The `opened` event keeps the moment of the decision (`decided_at`), so every entry can be checked against the rule; `quote_before_decision` in the report counts from the start of the pass.
+
 ## Protocol 6 (operator decision 2026-12-24, OD-52)
 
-`SQ-XAU-SCALP-PAPER-06`, sha256 `f5f5d38e2dc565f91898b35991be62dd83b4df3199221f4da273174a63112c73`, offered instead of protocol 5. It starts only when the operator
-activates it. A running protocol 5 goes on to its end with its own rules. Limits, sizing, stop and target distances, fills, exits, costs,
+`SQ-XAU-SCALP-PAPER-06`, sha256 `f5f5d38e2dc565f91898b35991be62dd83b4df3199221f4da273174a63112c73`, offered instead of protocol 5 until protocol 7. It started only when the operator
+activated it. A running protocol 5 goes on to its end with its own rules. Limits, sizing, stop and target distances, fills, exits, costs,
 live conditions and the terminal are those of protocol 5. The signals, the entry check and shortened sessions differ:
 
 | Signals | Protocol 5 | Protocol 6 |

@@ -264,4 +264,4 @@ def test_a_running_version_keeps_its_rules_and_a_good_entry_its_plan(make_client
         body = view.view(db, rig.ctx, rig.now)
     eve = datetime(2026, 12, 24, 12, tzinfo=UTC)
     assert ("holiday_session", version == V5) in rig.engine.schedule_blockers(eve, CONFIG)
-    assert body["protocol"]["key"] == "SQ-XAU-SCALP-PAPER-06" and body["experiment"]["protocol_sha256"] == version
+    assert body["protocol"]["key"] == "SQ-XAU-SCALP-PAPER-07" and body["experiment"]["protocol_sha256"] == version

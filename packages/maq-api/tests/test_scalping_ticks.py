@@ -19,7 +19,7 @@ from maq_api.scalping import control, ledger, protocol
 from maq_api.scalping.engine import Engine
 from maq_api.scalping.tick_engine import TickEngine
 from maq_api.services import tick_feed
-from maq_api.services.tick_feed import TickFeed
+from maq_api.services.tick_feed import AHEAD_SECONDS, TickFeed
 from maq_brokers.tick_stream import Hello, StreamTick
 
 from .scalping_support import CONFIG, SOURCE, activate, bind_terminal, candidate
@@ -81,7 +81,7 @@ class TickRig(Rig):
         self.send(bid, 40, run=False)
         self.offer(name, bid, side, **plan)
         assert self.statuses()[-1] == "reserved", self.codes()[-3:]
-        self.send(bid, 0.2)
+        self.send(bid, 0.4 if self.version == protocol.PROTOCOL_V7_SHA256 else 0.2)  # version 7: after the order has arrived
         row = self.rows(ScalpPosition)[-1]
         assert row.status == "open"
         return row
@@ -96,16 +96,18 @@ class TickRig(Rig):
         self.force()
 
 
-@pytest.fixture(params=["protocol-3", "protocol-4", "protocol-5", "protocol-6"])
+@pytest.fixture(params=["protocol-3", "protocol-4", "protocol-5", "protocol-6", "protocol-7"])
 def rig(request: pytest.FixtureRequest, make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> TickRig:
-    """Every test of the tick engine runs under version 3 and again under versions 4 to 6, whose exits and fills are the same (as are
-    the limits with the approved configuration used here). Version 6 also checks the price of an entry: test_scalping_p6.py.
+    """Every test of the tick engine runs under version 3 and again under versions 4 to 7, whose exits are the same (as are
+    the limits with the approved configuration used here). Version 6 also checks the price of an entry: test_scalping_p6.py; version 7 also the moment of a fill:
+    test_scalping_p7.py.
     The live conditions of version 4 (enough ticks, a settled stream) are tested in test_scalping_p4.py and switched off here."""
     if request.param == "protocol-3":
         return TickRig(make_client(scalping_paper=True, scalping_tick_protocol=True, background_tasks=False), monkeypatch)
     monkeypatch.setitem(protocol.LIVE_V4, "ticks_in_window_min", 0)
     monkeypatch.setitem(protocol.LIVE_V4, "settled_s", 0)
-    version = {"protocol-4": protocol.PROTOCOL_V4_SHA256, "protocol-5": protocol.PROTOCOL_V5_SHA256, "protocol-6": protocol.PROTOCOL_V6_SHA256}[request.param]
+    version = {"protocol-4": protocol.PROTOCOL_V4_SHA256, "protocol-5": protocol.PROTOCOL_V5_SHA256, "protocol-6": protocol.PROTOCOL_V6_SHA256,
+               "protocol-7": protocol.PROTOCOL_V7_SHA256}[request.param]
     return TickRig(make_client(scalping_paper=True, scalping_tick_protocol=True, background_tasks=False), monkeypatch, version)
 
 
@@ -575,6 +577,19 @@ def test_ticks_that_always_come_late_are_named(rig: TickRig) -> None:
     assert rig.feed.problem() == "the ticks arrive too late"
 
 
+def test_a_tick_from_the_future_is_named_and_stops_an_activation_but_no_exit(rig: TickRig) -> None:
+    """The clock of the source is wrong by an hour: the price is current, so what is open can still be closed; nothing new may begin."""
+    rig.begin()
+    rig.send(1000, 0.2, run=False)
+    assert rig.feed.clock_ahead(protocol.MAX_CLOCK_AHEAD_SECONDS) is None
+    rig.send(1000, 0.2, late=-3600, run=False)
+    assert rig.feed.problem() is None and rig.feed.clock_ahead(protocol.MAX_CLOCK_AHEAD_SECONDS) == "the broker's clock is ahead of the server"
+    with rig.ctx.database.session() as db:
+        gate = next(g for g in protocol.gates(db, rig.ctx, rig.now) if g["key"] == "tick_stream")
+    assert (gate["ok"], gate["note"]) == (False, "the broker's clock is ahead of the server")
+    assert rig.feed.meter.record()["ticks_ahead"] == 1 and AHEAD_SECONDS == protocol.MAX_CLOCK_AHEAD_SECONDS
+
+
 # ---------------------------------------------------------------- the measurement and the gates
 def good(**change: Any) -> dict[str, Any]:
     q = lambda p95, p99=None: {"n": 900, "p50": 1.0, "p95": p95, "p99": p99 if p99 is not None else p95}  # noqa: E731
@@ -590,6 +605,9 @@ def test_an_hour_counts_only_inside_every_limit() -> None:
            {"collection_interval_ms": {}}, {"audit": {"minutes": 40, "expected": 9000}}, {"audit": {"minutes": 59, "expected": 9000, "missing": 10}},
            {"audit": {"minutes": 59, "expected": 0}}, {"audit": {"minutes": 59, "expected": 9000}}, {"audit": {"minutes": 59, "expected": 9000, "missing": 0}}, {"spread_bps_by_session": {}}, {"spread_bps_by_session": {"europe": {"p95": 3.5}}}]  # fmt: skip
     assert not any(protocol.good_tick_hour(good(**change)) for change in bad) and not protocol.good_tick_hour({})
+    ahead: dict[str, Any] = {"n": 900, "p50": -3_600_000.0, "p95": -3_599_000.0, "p99": -3_598_000.0}  # an hour in the future was "good": far below 1500 ms
+    assert not protocol.good_tick_hour(good(broker_to_api_ms=ahead)) and not protocol.good_tick_hour(good(ticks_ahead=1))
+    assert protocol.good_tick_hour(good(ticks_ahead=0)) and not protocol.good_tick_hour(good(broker_to_api_ms={"p95": 300}))
     assert not any(protocol.good_tick_hour({k: v for k, v in good().items() if k != name}) for name in good() if name != "reconnections")
 
 

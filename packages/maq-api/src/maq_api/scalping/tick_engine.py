@@ -47,7 +47,8 @@ class TickEngine(Engine):
         self.ticking = False  # whether the followed experiment is judged on ticks
         self.v4 = False  # ... and follows the broker's sessions (from version 4 on)
         self.own_limits = False  # ... and only the experiment's own configuration limits the risk (from version 5 on)
-        self.v6 = False  # ... and judges the second signals and the price of every entry (version 6)
+        self.v6 = False  # ... and judges the second signals and the price of every entry (from version 6 on)
+        self.v7 = False  # ... and fills only at a tick the broker made after the order would have arrived (version 7)
         self.place = 0  # the feed's count of the last tick of a stored pass
         self.batch: list[Any] = []
         self.end: Any | None = None  # the last tick of the running pass
@@ -58,6 +59,8 @@ class TickEngine(Engine):
         self.troubled_at: float | None = None  # the last pass that saw a problem of the stream (version 4)
         self.trouble: str | None = None  # ... and which one
         self.unsettled: dict[str, Any] | None = None  # why the stream is not settled, as of the last pass that asked
+        self.reserved: list[str] = []  # version 7: the intents of the pass that runs
+        self.decided: dict[str, datetime] = {}  # ... and when each was stored: only then could an order leave. A restart cancels every intent
         self._lock = threading.Lock()
 
     def next_protocol(self) -> str:
@@ -71,15 +74,16 @@ class TickEngine(Engine):
         followed = self._followed(db, row)
         self.ticking, self.v4 = followed in protocol.TICKED, followed in protocol.SESSIONED
         self.own_limits, self.v6 = followed in protocol.OWN_LIMITS, followed in protocol.CHECKED_ENTRY
+        self.v7 = followed in protocol.AFTER_ORDER
 
     def reader(self, db: Session, row: ScalpAccount | None) -> Engine:
         followed = self._followed(db, row)
         ticking, v4, own = followed in protocol.TICKED, followed in protocol.SESSIONED, followed in protocol.OWN_LIMITS
-        v6 = followed in protocol.CHECKED_ENTRY
-        if self._wanted(db, row) == self.terminal and (ticking, v4, own, v6) == (self.ticking, self.v4, self.own_limits, self.v6):
+        v6, v7 = followed in protocol.CHECKED_ENTRY, followed in protocol.AFTER_ORDER
+        if self._wanted(db, row) == self.terminal and (ticking, v4, own, v6, v7) == (self.ticking, self.v4, self.own_limits, self.v6, self.v7):
             return self
         other = type(self)(self.ctx)
-        other.terminal, other.ticking, other.v4, other.own_limits, other.v6 = self._wanted(db, row), ticking, v4, own, v6
+        other.terminal, other.ticking, other.v4, other.own_limits, other.v6, other.v7 = self._wanted(db, row), ticking, v4, own, v6, v7
         return other
 
     def limits(self) -> Limits | None:
@@ -127,7 +131,7 @@ class TickEngine(Engine):
     def records_blocked(self) -> bool:
         return self.v4
 
-    # ------------------------------------------------------------ version 6: the second signals, and the price of every entry
+    # ------------------------------------------------------------ from version 6 on: the second signals, and the price of every entry
     def _found(self, bars: Bars, market: Market, value: float, config: ScalpingConfig) -> list[Candidate]:
         if not self.v6:
             return super()._found(bars, market, value, config)
@@ -136,7 +140,23 @@ class TickEngine(Engine):
     def _enter(self, db: Session, row: ScalpAccount, c: Candidate, market: Market, config: ScalpingConfig, limits: Limits,
                spec: dict[str, Any], value: float, now: datetime) -> tuple[str, dict[str, Any]]:  # fmt: skip
         problem = plan_problem(config, c.side, c.facts, c.stop_distance, c.target_distance, value, market) if self.v6 else None
-        return (problem.code, problem.facts) if problem is not None else super()._enter(db, row, c, market, config, limits, spec, value, now)
+        if problem is not None:
+            return problem.code, problem.facts
+        code, facts = super()._enter(db, row, c, market, config, limits, spec, value, now)
+        if self.v7 and code == "reserved":
+            self.reserved.append(facts["position"])
+        return code, facts
+
+    def _decided(self, p: ScalpPosition) -> datetime | None:
+        return self.decided.get(p.id) if self.v7 else None
+
+    def _reached(self, p: ScalpPosition, market: Market) -> bool:
+        """Version 7: made by the broker's clock, and arrived here, after the decision was stored plus the modelled time of an order. Both clocks, because
+        they differ. ``reserved_at`` is only the start of the pass, and a slow pass decides a second later: never measure from it."""
+        if not self.v7 or not super()._reached(p, market):
+            return super()._reached(p, market)
+        decided = self._decided(p)
+        return decided is not None and min(market.quote_time, market.observed_at) >= decided + timedelta(seconds=protocol.ORDER_SECONDS)
 
     def _fill_problem(self, db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, config: ScalpingConfig, limits: Limits,
                       now: datetime) -> str | None:  # fmt: skip
@@ -276,8 +296,12 @@ class TickEngine(Engine):
             return self._pass(now)
 
     def _pass(self, now: datetime) -> bool:
+        begun, self.reserved = self.clock(), []
         changed = super().tick(now)
         self.passed_at = self.clock()
+        if self.reserved:
+            stored = now + timedelta(seconds=self.passed_at - begun)
+            self.decided = {k: t for k, t in self.decided.items() if now - t < timedelta(hours=1)} | dict.fromkeys(self.reserved, stored)
         self.watched = self._plan() if self.ticking else ()
         return changed
 

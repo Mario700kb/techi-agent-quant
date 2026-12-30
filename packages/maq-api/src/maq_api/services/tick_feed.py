@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 CAPACITY: Final = 20_000
 ALIVE_SECONDS: Final = 3.0  # between two messages; heartbeats come every second
 LATE_SECONDS: Final = 10.0  # from the broker's time to here: older is no price at all
+AHEAD_SECONDS: Final = 2.0  # a broker's time later than ours by more than this is a wrong clock (protocol.MAX_CLOCK_AHEAD_SECONDS)
 SOURCE_SECONDS: Final = 2.0  # since the gateway's last good read of the terminal
 EVENT: Final = "tick_hour"
 SCHEMA: Final = "techi-tick-hour/2"  # /2 (2026-12-21): open seconds follow the broker's own hours (market_open), 16:00 to 17:00 New York included
@@ -141,6 +142,12 @@ class TickFeed:
             return "the terminal has no connection to its server"
         return None
 
+    def clock_ahead(self, limit: float) -> str | None:
+        """Whether the latest tick comes from the future: the offset of the trade server's clock is wrong. Kept apart from ``problem``: the price itself is
+        current, so what is open can still be closed at it. Entries are refused by the engine (``quote_clock_ahead``)."""
+        last = self.latest()
+        return "the broker's clock is ahead of the server" if last is not None and last.age < -limit else None
+
     def settled_for(self) -> float | None:
         """Seconds since the latest new stream, reported loss or disconnection; None while not connected or never greeted."""
         if not self.connected or self._unsettled is None:
@@ -233,7 +240,7 @@ class TickMeter:
         self._reset()
 
     def _reset(self) -> None:
-        self.count = self.late = self.lost = 0
+        self.count = self.late = self.lost = self.ahead = 0
         self.seconds = self.alive = self.closed = 0
         self.decided_ms: list[float] = []  # gateway's read -> evaluated here
         self.transport_ms: list[float] = []  # gateway's read -> arrived here
@@ -249,6 +256,7 @@ class TickMeter:
     def ticks(self, ticks: list[FeedTick]) -> None:
         for t in ticks:
             self.count += 1
+            self.ahead += t.age < -AHEAD_SECONDS
             if (at := self._arrived.place()) is not None:
                 put(self.age_ms, at, t.age * 1000)
                 put(self.transport_ms, at, (t.observed - t.collected).total_seconds() * 1000)
@@ -287,7 +295,7 @@ class TickMeter:
         spreads: dict[str, list[float]] = defaultdict(list)
         for session, bps in list(self.quotes):
             spreads[session].append(bps)
-        return {"schema": SCHEMA, "sample": "even", "ticks": self.count, "open_seconds": self.seconds, "closed_seconds": self.closed, "alive_seconds": self.alive,
+        return {"schema": SCHEMA, "sample": "even", "ticks": self.count, "ticks_ahead": self.ahead, "open_seconds": self.seconds, "closed_seconds": self.closed, "alive_seconds": self.alive,
                 "losses": self.lost, "reconnections": len(self.outages), "longest_outage_s": round(max(self.outages), 2) if self.outages else None,
                 "gateway_to_decision_ms": quantiles(self.decided_ms), "gateway_to_api_ms": quantiles(self.transport_ms),
                 "broker_to_api_ms": {**quantiles(self.age_ms), "min": round(min(self.age_ms), 1) if self.age_ms else None}, "collection_interval_ms": dict(self.interval), "terminal_read_ms": dict(self.read),

@@ -77,7 +77,7 @@ class PeriodArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     from_session: Day | None = Field(default=None, description="First broker session, New York date of its close. Default: the latest with activity")
     to_session: Day | None = Field(default=None, description="Last broker session, at most 31 sessions in all")
-    protocol: int | None = Field(default=None, ge=1, le=6, description="Only this protocol version")
+    protocol: int | None = Field(default=None, ge=1, le=7, description="Only this protocol version")
     strategy: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,32}$")
     side: Side | None = None
 
@@ -94,7 +94,7 @@ class SignalsArgs(PeriodArgs):
 
 class ProtocolArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    version: int | None = Field(default=None, ge=1, le=6, description="Without it: all six, short")
+    version: int | None = Field(default=None, ge=1, le=7, description="Without it: all seven, short")
 
 
 class IntradayArgs(BaseModel):
@@ -314,7 +314,7 @@ def _scalping_period(db: Session, period: Sequence[sp.Span], args: PeriodArgs) -
         "rows": [{"session": g.session.isoformat(), **sp.named(known, g.experiment_id), "evidence": g.evidence, "strategy": g.strategy, "side": g.side,
                   "exit_reason": g.reason, **g.sums.view()} for g in found],
         "entry_fills": sp.fills(db, period, known, version=args.protocol, strategy=args.strategy, side=args.side),
-        "note": f"{APART} Every closed position of the period is counted. {R_NOTE}. Costs: {COST_NOTE}. entry_fills: the protocols model no order "
+        "note": f"{APART} Every closed position of the period is counted. {R_NOTE}. Costs: {COST_NOTE}. entry_fills: protocols 1 to 6 model no order "
                 "time, so a fill at a quote from before the decision (quote_before_decision) is one a real order would hardly have had. The quote "
                 "carries the broker's clock and the decision the server's: a difference of the clocks moves this count, so read it with "
                 "quote_after_decision_s_avg and never as exact. moved_against is what the price moved between signal and fill, more is worse.",
@@ -414,7 +414,7 @@ def scalping_protocols(call: Call, args: ProtocolArgs) -> Any:
 
     note = "Recorded rules only, no result. A changed rule is a new protocol, and results of two protocols are never added up."
     if args.version is None:
-        short = ("strategy", "risk_limits", "coverage_gate", "live_conditions", "entry_check", "reading")
+        short = ("strategy", "order_time", "risk_limits", "coverage_gate", "live_conditions", "entry_check", "reading")
         return {"protocols": [{**head(v), "stated": {k: sp.PROTOCOLS[v][2][k] for k in changed(v) if k in short and isinstance(sp.PROTOCOLS[v][2][k], str)}}
                               for v in sp.PROTOCOLS], "note": f"{note} Ask for one version to read its full rules."}  # fmt: skip
     body = sp.PROTOCOLS[args.version][2]

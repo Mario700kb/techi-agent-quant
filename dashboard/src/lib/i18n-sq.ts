@@ -7540,7 +7540,7 @@ export const SQ: Record<string, string> = {
   "Scalping signals": "Sinjalet Scalping",
   "Accepted and refused signals of a period by reason.": "Sinjalet e pranuara dhe të refuzuara të një periudhe sipas arsyes.",
   "Scalping rules": "Rregullat Scalping",
-  "The recorded rules of protocols 1 to 6 and which one runs. No results.": "Rregullat e regjistruara të protokolleve 1 deri 6 dhe cili punon. Pa rezultate.",
+  "The recorded rules of protocols 1 to 7 and which one runs. No results.": "Rregullat e regjistruara të protokolleve 1 deri 7 dhe cili punon. Pa rezultate.",
   "Limits, exposure, emergency stop and refusal reasons.": "Kufijtë, ekspozimi, ndalimi i emergjencës dhe arsyet e refuzimit.",
   "Market sessions and events": "Seancat dhe ngjarjet e tregut",
   "Open sessions and official US releases. No prices.": "Seancat e hapura dhe publikimet zyrtare të SHBA-së. Pa çmime.",
