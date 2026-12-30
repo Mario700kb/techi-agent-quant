@@ -685,6 +685,8 @@ Doc: `docs/phase-3/SF_MULTI_ASSET.md`, study 1: `docs/phase-3/SF_MULTI_ASSET_STU
 - `tools/research/volatility_check.py` (OD-56, `docs/phase-3/SF_VOLATILITY_CHECK.md`) runs once by its approved plan sha256, which binds the script and its readers. NO-GO closes it: no
   variant, no module.
 - `tools/research/tick_order_study.py` (T1, `docs/phase-3/SF_RESEARCH_INTELLIGENCE_1.md` section 5) ran once by its approved plan sha256: NO-GO. S7 is closed: no variant, no second run, no collection of ticks for it.
+- `tools/research/feasibility_map.py` (OD-63, `docs/phase-3/SF_FEASIBILITY_MAP.md`) describes cost against movement; one run by its approved plan sha256. Never add a mean move with its sign, a direction or a rule to it, and never
+  read a large move as an advantage.
 - `factors.compare` is the one control in time (hour AND minute, days without the event, its own error in every interval); `matched_means` may only take a result away. A rule that is an hour (`multi_asset.CLOCK_KINDS`) is
   compared with the other hours, no other rule may be. A change of any of them must pass `test_judging_code.py` with `MAQ_JUDGE_WORLDS=400`; never lower its limits, never judge an old verdict again with it.
 - `portfolio.Limits` are LAB values: never read or change a live limit there. No live module imports these modules.
@@ -1270,6 +1272,8 @@ Docs: `docs/phase-3/AI_ASSISTANT.md`, `docs/phase-3/AI_CONTROL_CENTER.md`.
   Never turn it into a block for ideas without a positive study.
 - An approval is a decision on an `assistant_tasks` row: fresh password + code, `params_sha256` (bound to the release and the settings version), expiry, compare-and-set, audit. The work runs through
   `research.campaigns` / `factory.registry`. Briefs and recommendations are confirmed without a code because they start no trial.
+- Tool calls of one answer (OD-63): `calls_per_answer` and `kept_calls` are settings inside the range in `config.CALLS` / `KEPT_CALLS`; kept calls are for `service.STORES` only. A refusal is recorded (`limit` of the message) and
+  `intent: "continue"` starts by the operator's click only. Several records in one answer name what did not fit (`next_offset`, `not_read`): never cut in silence.
 - The quotas (`drafts_per_day`, `tests_per_week`) are the operator's settings, counted from the audit chain and the decided tasks. They never replace the counting of trials, a gate or a budget.
 - A recommendation or a review is a task kind, never a second list or a second learning module. Its sources are checked by the server; "worked" is written by the operator only.
 - `assistant/improvement_register.json` (OD-61): what the audit of a recommendation found and changed. Edited by a reviewed commit only, never by a tool; no stage says that it worked. A measurement is computed on read

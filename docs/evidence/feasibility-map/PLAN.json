@@ -1,0 +1,466 @@
+{
+ "after": "nothing by itself. A cell with cost class LOW in both windows whose years_needed exist and can be had is a place where a question may be asked; OD-57 stays, a hypothesis needs its own reason, plan, count and approval. No second run and no other cut of the same data",
+ "also_shows": "the root mean squares of two timeframes built from the same bars tell whether moves tend to continue or to turn back. That cannot be taken out of a map of sizes. A later trend or reversal idea may not use it as evidence, or must count this map as a look at its data",
+ "bars": {
+  "D1": {
+   "2019-2020": 469,
+   "2024-2025": 432
+  },
+  "H1": {
+   "2019-2020": 11179,
+   "2024-2025": 10257
+  },
+  "H4": {
+   "2019-2020": 2913,
+   "2024-2025": 2671
+  },
+  "M1": {
+   "2018-2019": 379980,
+   "2020-2021": 677685
+  },
+  "M15": {
+   "2019-2020": 44738,
+   "2024-2025": 41061
+  },
+  "M5": {
+   "2019-2020": 134231,
+   "2024-2025": 123184
+  }
+ },
+ "basis": {
+  "assumption": [
+   "slippage 0.10 USD a fill: no fill of ours was ever measured",
+   "commission 7 USD a lot: not checked on a statement"
+  ],
+  "measured": [
+   "moves, ranges and number of bars, each on its own feed",
+   "Standard spread by hour, in June 2026 only"
+  ],
+  "model": [
+   "the Standard spread in every earlier year",
+   "the Raw spread by session (cp-0004)"
+  ],
+  "unavailable": [
+   "dated swap",
+   "M1 of our own broker (quarantine)"
+  ]
+ },
+ "break_even": "0.5 + ratio / 2: how often a rule must be right to pay its costs, if it is right as often on large moves as on small ones; null = not even a rule that is always right pays them",
+ "code_sha256": "fba79dfddb9acd4d8a5386d67bd45f8faba71e35368e5f247ce8e99793580a92",
+ "cost": {
+  "financing": "none: one bar never crosses the broker's midnight. A longer trade pays swap, and there is no dated swap history",
+  "normal": "the values as recorded",
+  "of_a_trade": "half of the spread at the open and at the close of the bar + 2 x slippage + commission, in basis points of the open",
+  "raw": "cp-0004: the account of Scalping",
+  "standard": "the account of Intraday: spread of the server hour",
+  "stressed": "spread and slippage twice (cp-0004 combined_stress; the scenario 'doubled' of the Standard file)"
+ },
+ "cost_class": {
+  "HIGH": "below 1",
+  "IMPOSSIBLE": "1 and above",
+  "LOW": 0.55,
+  "MIDDLE": 0.6,
+  "meaning": "the largest break-even of the class: a convention fixed before the run, no evidence, and it says nothing about the history needed"
+ },
+ "cost_usd_at_utc_hour": {
+  "raw normal": {
+   "01 00": 0.62,
+   "01 01": 0.62,
+   "01 02": 0.62,
+   "01 03": 0.62,
+   "01 04": 0.62,
+   "01 05": 0.62,
+   "01 06": 0.62,
+   "01 07": 0.62,
+   "01 08": 0.52,
+   "01 09": 0.49,
+   "01 10": 0.49,
+   "01 11": 0.49,
+   "01 12": 0.49,
+   "01 13": 0.47,
+   "01 14": 0.47,
+   "01 15": 0.47,
+   "01 16": 0.47,
+   "01 17": 0.52,
+   "01 18": 0.52,
+   "01 19": 0.52,
+   "01 20": 0.52,
+   "01 21": 0.52,
+   "01 23": 0.87,
+   "06 00": 0.62,
+   "06 01": 0.62,
+   "06 02": 0.62,
+   "06 03": 0.62,
+   "06 04": 0.62,
+   "06 05": 0.62,
+   "06 06": 0.62,
+   "06 07": 0.52,
+   "06 08": 0.52,
+   "06 09": 0.49,
+   "06 10": 0.49,
+   "06 11": 0.49,
+   "06 12": 0.47,
+   "06 13": 0.47,
+   "06 14": 0.47,
+   "06 15": 0.47,
+   "06 16": 0.52,
+   "06 17": 0.52,
+   "06 18": 0.52,
+   "06 19": 0.52,
+   "06 20": 0.52,
+   "06 22": 0.87,
+   "06 23": 0.87
+  },
+  "raw stressed": {
+   "01 00": 1.17,
+   "01 01": 1.17,
+   "01 02": 1.17,
+   "01 03": 1.17,
+   "01 04": 1.17,
+   "01 05": 1.17,
+   "01 06": 1.17,
+   "01 07": 1.17,
+   "01 08": 0.97,
+   "01 09": 0.91,
+   "01 10": 0.91,
+   "01 11": 0.91,
+   "01 12": 0.91,
+   "01 13": 0.87,
+   "01 14": 0.87,
+   "01 15": 0.87,
+   "01 16": 0.87,
+   "01 17": 0.97,
+   "01 18": 0.97,
+   "01 19": 0.97,
+   "01 20": 0.97,
+   "01 21": 0.97,
+   "01 23": 1.67,
+   "06 00": 1.17,
+   "06 01": 1.17,
+   "06 02": 1.17,
+   "06 03": 1.17,
+   "06 04": 1.17,
+   "06 05": 1.17,
+   "06 06": 1.17,
+   "06 07": 0.97,
+   "06 08": 0.97,
+   "06 09": 0.91,
+   "06 10": 0.91,
+   "06 11": 0.91,
+   "06 12": 0.87,
+   "06 13": 0.87,
+   "06 14": 0.87,
+   "06 15": 0.87,
+   "06 16": 0.97,
+   "06 17": 0.97,
+   "06 18": 0.97,
+   "06 19": 0.97,
+   "06 20": 0.97,
+   "06 22": 1.67,
+   "06 23": 1.67
+  },
+  "standard normal": {
+   "01 00": 0.39,
+   "01 01": 0.4,
+   "01 02": 0.4,
+   "01 03": 0.4,
+   "01 04": 0.39,
+   "01 05": 0.39,
+   "01 06": 0.4,
+   "01 07": 0.39,
+   "01 08": 0.39,
+   "01 09": 0.39,
+   "01 10": 0.38,
+   "01 11": 0.38,
+   "01 12": 0.38,
+   "01 13": 0.4,
+   "01 14": 0.4,
+   "01 15": 0.38,
+   "01 16": 0.38,
+   "01 17": 0.39,
+   "01 18": 0.38,
+   "01 19": 0.39,
+   "01 20": 0.4,
+   "01 21": 0.4,
+   "01 23": 0.4,
+   "06 00": 0.4,
+   "06 01": 0.4,
+   "06 02": 0.4,
+   "06 03": 0.39,
+   "06 04": 0.39,
+   "06 05": 0.4,
+   "06 06": 0.39,
+   "06 07": 0.39,
+   "06 08": 0.39,
+   "06 09": 0.38,
+   "06 10": 0.38,
+   "06 11": 0.38,
+   "06 12": 0.4,
+   "06 13": 0.4,
+   "06 14": 0.38,
+   "06 15": 0.38,
+   "06 16": 0.39,
+   "06 17": 0.38,
+   "06 18": 0.39,
+   "06 19": 0.4,
+   "06 20": 0.4,
+   "06 22": 0.4,
+   "06 23": 0.39
+  },
+  "standard stressed": {
+   "01 00": 0.78,
+   "01 01": 0.8,
+   "01 02": 0.8,
+   "01 03": 0.8,
+   "01 04": 0.78,
+   "01 05": 0.78,
+   "01 06": 0.8,
+   "01 07": 0.78,
+   "01 08": 0.78,
+   "01 09": 0.78,
+   "01 10": 0.76,
+   "01 11": 0.76,
+   "01 12": 0.76,
+   "01 13": 0.8,
+   "01 14": 0.8,
+   "01 15": 0.76,
+   "01 16": 0.76,
+   "01 17": 0.78,
+   "01 18": 0.76,
+   "01 19": 0.78,
+   "01 20": 0.8,
+   "01 21": 0.8,
+   "01 23": 0.8,
+   "06 00": 0.8,
+   "06 01": 0.8,
+   "06 02": 0.8,
+   "06 03": 0.78,
+   "06 04": 0.78,
+   "06 05": 0.8,
+   "06 06": 0.78,
+   "06 07": 0.78,
+   "06 08": 0.78,
+   "06 09": 0.76,
+   "06 10": 0.76,
+   "06 11": 0.76,
+   "06 12": 0.8,
+   "06 13": 0.8,
+   "06 14": 0.76,
+   "06 15": 0.76,
+   "06 16": 0.78,
+   "06 17": 0.76,
+   "06 18": 0.78,
+   "06 19": 0.8,
+   "06 20": 0.8,
+   "06 22": 0.8,
+   "06 23": 0.78
+  }
+ },
+ "document": "docs/phase-3/SF_FEASIBILITY_MAP.md",
+ "effective_sample": {
+  "of_a_rule": "the rule's own: how often it decides anew. one_a_day and every_bar are two reference cases and no limits",
+  "of_the_size": "(standard deviation of the sizes / (width of their interval / 3.92))^2: large and quiet bars come in clusters"
+ },
+ "enough": {
+  "bars": 200,
+  "days": 100,
+  "else": "the cell says too_few and shows no figure; a year with fewer days shows its days only"
+ },
+ "families": {
+  "lab": "that test after every unit of the LAB ledger, the studies on the same gold bars included",
+  "one_test": "a single test written down before its data are read",
+  "programme": "that test after every selection unit of the programme",
+  "this_map": "0 selection units: no hypothesis is tested and nothing is chosen by a result with a sign. It is recorded in the ledger all the same"
+ },
+ "family_units": {
+  "lab": 130,
+  "one_test": 1,
+  "programme": 4811
+ },
+ "feed_check": "M5 bars built from the ticks against the broker's M5 bars of the same minutes, 2019-01-10 to 2020-12-01: how far M1 can stand for our feed",
+ "format": "techi-feasibility-map/1",
+ "history": {
+  "answer": "years until such a rule would be seen after normal Raw costs; null = it does not even pay them",
+  "right": [
+   0.52,
+   0.55,
+   0.6
+  ]
+ },
+ "holding": "one bar. A rule that decides on M5 and holds for an hour has the economics of H1",
+ "incomplete_bars_left_out": {
+  "D1": {
+   "2019-2020": 21,
+   "2024-2025": 17
+  },
+  "H1": {
+   "2019-2020": 14,
+   "2024-2025": 15
+  },
+  "H4": {
+   "2019-2020": 16,
+   "2024-2025": 17
+  },
+  "M15": {
+   "2019-2020": 12,
+   "2024-2025": 1
+  },
+  "M5": {
+   "2019-2020": 0,
+   "2024-2025": 0
+  }
+ },
+ "inputs": {
+  "2018-12": "fc0c3aba35a4e8f0653ffceb1ec011c8fd50869c227cc114cc8106930c398798",
+  "2019-01": "e0a9b6f19397ea6549a8abf2e6dc6ec58ec4992ce015c99a9036d224477e053f",
+  "2019-02": "cd74cafd9c3bdf27dbc73c87ddea45c84322f83d167415aca995973fcdab45fe",
+  "2019-03": "f580a2c4be8b4119f84d9df8ea75e6d37ca95f7ebc4eebc0944ddb3f14ff3b96",
+  "2019-04": "31775dec39360574b0be37a5d309a007ed6dc99f228aa90ef947d73ac5fc8d20",
+  "2019-05": "e7e0d31ba02fba8b4a91961fd05584cec959b7706d2d973dcfcb8fb125bb4e46",
+  "2019-06": "a87ea9fc33cc2f994fe83b76d67a6799a06f6e4d04d9b6ea2ed54926aaf95c70",
+  "2019-07": "720a5d31d1c2985f5d380f56846883aa12e6e0bfe817fe78a0233636727e5ef2",
+  "2019-08": "a8456d8415e735dfa528f3caf827c69519c53eeb93a160bceacb87d17958949c",
+  "2019-09": "4bdcd9cd0da2e704a1e71b90358702ce2e184781c4de7961a365e8f6a5b49f87",
+  "2019-10": "1588e01abde4b35c3b1691dc35b8519c549ded65ab5bc6b220dea0ff42dec4ea",
+  "2019-11": "8e45e89b3c944eed5378d89b685e166a47ab141ca566b4c71e7fc088ab1e1165",
+  "2019-12": "db59fd7fef832ef2c6b3e5331cdae6356c0fb340b331996017b0956de2ff6b0e",
+  "2020-01": "f7258ff0a054df803c12032850a54fefcff037afa8963f8aeb5b4f5b73038558",
+  "2020-02": "5f749853586ca650223bcf69b727ca310b3e6be2865489fe748e1ba98b75d976",
+  "2020-03": "0a5d0eff1d1f8483a5e5f06cb7b22e3c16d9d5d613be43bd1e129b5078ba7c8a",
+  "2020-04": "331bda57fa64e061d1f3311c734e3338023a168cffe30ded85bbf3f7ef87856e",
+  "2020-05": "6fcf97258410a2b79994b16b67dae666ddf143e10f279d0dd0ada3bbcead08d6",
+  "2020-06": "4b36682a06f5f31e6f555e4c4b8547634e1862db53d29fd5addfad00e3b2bac4",
+  "2020-07": "32ff0489bcd88bc9c82f693d21786a13da7b5b847da13bac605c32f9f79b34a2",
+  "2020-08": "bd77cbc2ef9e0499bdd0f4762f11128e49be0d0d4e7ca6969595ff35f76cd4cb",
+  "2020-09": "5eef1e087f308abb117e053656bbde11c57b73392e053d39bcc7805fb2f46142",
+  "2020-10": "e9aa3d2fb83c488ec868bcd3db9530323c30c294e609c3140a784f4e62b6852d",
+  "2020-11": "4b57f939f9e5bb136b79e5b74e4303f99dfff307e77a645bb1afefcc0de258ab",
+  "2020-12": "c0555c1600eacc1678e3022b927eeb8926c226e824ff52a26488c2abe089a397",
+  "2021-01": "ea25d295f267a7cd254b9340d85642461ec95a401fc5f348467dea92c45c7293",
+  "2021-02": "926d0428c166de1fec5fb5d1fbae5648315b6e08e8189127b55162c96f7271b4",
+  "2021-03": "4f41d9be74e8711b47650813082ffd1bcdd8691de3bd2e8aa9a0d878a58e916a",
+  "2021-04": "2a4534eeff6da912e4ece5dcfd048896a7acb127964b5fa969dd1c7bd6bb7044",
+  "2021-05": "b7b1d5ff0208d7ba1058a424a0e177d9f21ea5f289576d1799b9f4610c73d7bd",
+  "2021-06": "76d8783724128c85532486113dd9f80fc4a0f9850e30f6417c4566f339bb93a3",
+  "2021-07": "12a8af7b219236425c569ecafeea030bf0640a38cfb0d6297e598a0eb5ab4135",
+  "2021-08": "aaa2f0c9e965615476ca1051e0dba3c471c1f57ba60510859a22c9f7264656c9",
+  "2021-09": "051fe138f2541f6ead002dd2f8f10564c0e35211765e586a32f503e5f81ebb29",
+  "2021-10": "c0b23c2abfe3b4735c2102712fb9d9a9a5571cb1b9ffdac6057a6781a023485e",
+  "2021-11": "6a5ed42b422c82bd0199b54b3c766c40a6493305043440dd2354f858cdc8b0bf",
+  "M5 2019-2020": "0722d296b781cbefa9012dacefb2dd3c2c0096e29bfd2c4eacc996045b07bdd3",
+  "M5 2024-2025": "1a6e3a55e5c10bfa7a275162d5a04dbdb30cd35e234da793def0b76ae6f17ead",
+  "standard costs": "48241d67098c2cd1878fcc25df414ba9be2c3d0d511bfdc025c0064d61cdb235"
+ },
+ "interval": {
+  "block_sessions": 20,
+  "ci": 0.95,
+  "draws": 2000,
+  "of": "the mean size in THIS window; volatility lasts for months, so another year can lie far outside: by_year and the two windows show that",
+  "seed": 20261230
+ },
+ "left_out": "bars that touch the broker's daily break (server hour 0): we cannot trade then, only the other feed has a few. They are counted",
+ "move": "the bar's close against its open, in basis points of its open; without its sign wherever it is shown",
+ "never_read": "2022, 2023, anything from 2025-09-25 on, the quarantined M1 history of the broker, 2010-2017, COMEX",
+ "programme_units": 4810,
+ "quantiles": [
+  0.05,
+  0.1,
+  0.25,
+  0.5,
+  0.75,
+  0.9,
+  0.95,
+  0.99
+ ],
+ "question": "for a trade of one bar: which share of the usual move goes to costs, how often would a rule have to be right to pay them, and how much history would show a rule that is",
+ "range": "the bar's high against its low, in basis points of its open: the most that could be caught, never what a rule gets",
+ "ratio": "mean cost / mean move without sign",
+ "says_nothing_about": "direction, a strategy or a profit. A move loses its sign when its bar is read",
+ "session": "research_costs.session_bucket of the bar's open (UTC); D1 has none; 'all' = every bar. An H4 bar reaches into the next session, its first bar of a day has three hours, and none opens in the Asia/London overlap",
+ "smallest_effect": {
+  "entries": {
+   "every_bar": "a new and independent decision in every bar. How close a frequent rule comes to it depends on how far its trades move together",
+   "one_a_day": "one trade per session date. A rule that trades on fewer days needs MORE history than this"
+  },
+  "family_alpha": 0.05,
+  "formula": "(z(1 - alpha/2) + z(0.8)) x root mean square of the moves / sqrt(decisions)",
+  "power": 0.8,
+  "two_sided": true,
+  "validation": "the length of 2022-2023 without the excluded months 2023-02 to 2023-07: the only untouched validation data. It is not read here",
+  "validation_years": 1.5
+ },
+ "source": {
+  "M1": "HistData ticks (bid), development span xauusd-histdata-d: ANOTHER FEED than our broker's",
+  "others": "the broker's registered M5 bars; M15, H1, H4 and D1 are built from them by market.aggregate, complete bars only, on the broker's clock"
+ },
+ "timeframes": [
+  "M1",
+  "M5",
+  "M15",
+  "H1",
+  "H4",
+  "D1"
+ ],
+ "trials": {
+  "n_raw": 12,
+  "n_raw_counts": "timeframes x windows; each is cut into its sessions",
+  "n_sel": 0
+ },
+ "windows": {
+  "M1": {
+   "2018-2019": [
+    "2018-12",
+    "2019-01",
+    "2019-02",
+    "2019-03",
+    "2019-04",
+    "2019-05",
+    "2019-06",
+    "2019-07",
+    "2019-08",
+    "2019-09",
+    "2019-10",
+    "2019-11",
+    "2019-12"
+   ],
+   "2020-2021": [
+    "2020-01",
+    "2020-02",
+    "2020-03",
+    "2020-04",
+    "2020-05",
+    "2020-06",
+    "2020-07",
+    "2020-08",
+    "2020-09",
+    "2020-10",
+    "2020-11",
+    "2020-12",
+    "2021-01",
+    "2021-02",
+    "2021-03",
+    "2021-04",
+    "2021-05",
+    "2021-06",
+    "2021-07",
+    "2021-08",
+    "2021-09",
+    "2021-10",
+    "2021-11"
+   ]
+  },
+  "others": {
+   "2019-2020": [
+    "2019-01-10",
+    "2020-12-01",
+    "0722d296b781cbefa9012dacefb2dd3c2c0096e29bfd2c4eacc996045b07bdd3"
+   ],
+   "2024-2025": [
+    "2024-01-02",
+    "2025-09-25",
+    "1a6e3a55e5c10bfa7a275162d5a04dbdb30cd35e234da793def0b76ae6f17ead"
+   ]
+  }
+ },
+ "written": "2026-12-30"
+}

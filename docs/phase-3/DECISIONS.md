@@ -1936,6 +1936,18 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **The provider route** was open here and is decided in [OD-59](#od-59).
 - **Installed on 2026-12-28** with [v03.40.0-rc1](../evidence/deploy/V03400_RC1_DEPLOYMENT.json). **Open:** the review of the Figma states.
 
+<a id="od-63"></a>
+### OD-63 · [P2] Research access of the assistant and a map of economic feasibility (2026-12-30)
+
+- **Operator decision (2026-12-30, written):** two directions of the assistant's last analysis go on. **A:** its limit of tool calls no longer stops an analysis before its recommendations are stored: grouped
+  reading, filters, structured summaries, continuation, calls kept for recommendations, limits in the settings. The safety limits stay and there is no second knowledge system. **B:** a research protocol for the cost of a gold trade against
+  the size of the move, M1 to D1.
+- **The third direction is not approved:** the 50 pairs of the shadow experiments stay as they are.
+- **Trend on H4 and D1:** checked for changes only. History, classes and swap are as on 2026-12-27, so [OD-56](#od-56) stands and nothing was repeated.
+- **Unchanged by it:** OD-07, OD-44, OD-57, strategies, risk, Fusion; the broker's M1 stays in quarantine.
+- **Not approved by it:** the run of the map (its plan needs its own approval by sha256), a campaign, a backtest, a purchase, an installation.
+- **Built:** [AI_CONTROL_CENTER.md, section 11](AI_CONTROL_CENTER.md#11-the-limit-of-tool-calls), [SF_FEASIBILITY_MAP.md](SF_FEASIBILITY_MAP.md).
+
 <a id="od-62"></a>
 ### OD-62 · [P2] Research intelligence, cycle 1 (2026-12-29)
 
