@@ -204,7 +204,7 @@ def test_an_empty_period_says_so(ctx: Any) -> None:
 
 @pytest.mark.parametrize("bad", [
     {"from_session": "18/11/2026"}, {"from_session": "2026-11-18T10:00:00Z"}, {"from_session": 1763424000}, {"from_session": "1999-01-04"},
-    {"protocol": 7}, {"strategy": "x'; drop"}, {"side": "BOTH"}, {"rows": 5}])  # fmt: skip
+    {"protocol": 8}, {"strategy": "x'; drop"}, {"side": "BOTH"}, {"rows": 5}])  # fmt: skip
 def test_arguments_are_closed(bad: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         reads.PeriodArgs.model_validate(bad)
@@ -236,7 +236,7 @@ def test_signals_by_code_without_the_recorded_prices(ctx: Any, monkeypatch: pyte
         for n in range(7):
             decide(db, NOON + timedelta(minutes=n), code="cooldown", side="SELL")
         close(db, new, 1, status="cancelled", reason="spread_at_fill")
-    args = reads.SignalsArgs(from_session=SESSION)
+    args = reads.SignalsArgs(from_session=SESSION, to_session=SESSION)  # an open end is today: more than 31 sessions one month later
     body = ask(ctx, reads.scalping_signals, args)
     assert {(t["experiment"], t["protocol"]): (t["accepted"], t["refused"]) for t in body["totals"]} == {(old[:8], "P5"): (1, 40), (new[:8], "P6"): (0, 7)}
     assert {(r["protocol"], r["code"]): r["n"] for r in body["refused_by_code"]} == {("P5", "spread"): 40, ("P6", "cooldown"): 7}
@@ -254,7 +254,7 @@ def test_the_recorded_protocols(ctx: Any) -> None:
     with ctx.database.session() as db:
         activate(db, protocol_sha256=protocol.PROTOCOL_V5_SHA256)
     body = ask(ctx, reads.scalping_protocols, reads.ProtocolArgs())
-    assert [p["version"] for p in body["protocols"]] == [1, 2, 3, 4, 5, 6]
+    assert [p["version"] for p in body["protocols"]] == [1, 2, 3, 4, 5, 6, 7]
     assert [p["version"] for p in body["protocols"] if p["running"]] == [5]
     assert body["protocols"][5]["sha256"] == protocol.PROTOCOL_V6_SHA256 and "strategy" in body["protocols"][5]["changed_sections"]
     assert body["protocols"][0]["changed_sections"] == []

@@ -491,6 +491,7 @@ class TestAnalysisUsesTheAccount:
             return complete
 
         monkeypatch.setattr(api_agents, "claude_completion", fake_claude)
+        monkeypatch.setenv("PATH", "")  # no CLI agent, whatever is installed on this computer: only the account can answer
         return client, calls
 
     def run(self, client: TestClient) -> httpx.Response:
