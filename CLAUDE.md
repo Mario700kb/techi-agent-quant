@@ -740,6 +740,7 @@ Doc: `docs/phase-3/A5_RESEARCH_LEARNING_ENGINE.md`.
 - `research.agents`: `PAID_RESEARCH_AGENTS_RELEASED: Final = False` (never flip without approval); estimates only;
   answers must cite payload paths; post-mortem outputs quarantined. Tests use fakes; `/research/agents/run` is 403.
 - A hypothesis may be written before a strategy exists (`applies_to` empty while `proposed`); its `study` (criteria, budget of trials, stop rule) is fixed with the first version.
+  Its versions are named once, when the test begins; a version that already has a result is refused there.
 - Hypotheses (`services.research_hypotheses`) and the dossier (`GET /research/strategies/{version}`) never promote:
   promotion stays with `factory/promotion`.
 
