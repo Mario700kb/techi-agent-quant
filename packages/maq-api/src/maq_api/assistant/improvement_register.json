@@ -329,9 +329,9 @@
    ],
    "not_done": [
     "The session that writes the rules still sees no result. OD-57 stays: a closed family needs its own decision.",
-    "A measured baseline of cost against movement is written as a protocol (SF_FEASIBILITY_MAP.md). It has not run and shows no advantage."
+    "The baseline of cost against movement ran once on 2026-12-30 (SF_FEASIBILITY_MAP.md). It is a diagnosis: it shows no advantage and proposes no trial."
    ],
-   "waits_for_operator": "Approve or refuse the one run of the feasibility map by the sha256 of its plan.",
+   "waits_for_operator": null,
    "commits": [
     "106c2bbb"
    ],

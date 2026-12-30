@@ -1,9 +1,57 @@
-# Economic feasibility map of gold: protocol (LAB)
+# Economic feasibility map of gold: protocol and result (LAB)
 
-**Status 2026-12-30: written and tested on synthetic markets. Not run. It waits for the operator's approval of the plan's sha256.** Decision [OD-63](DECISIONS.md#od-63), AQ #38. The plan is
+**Status 2026-12-30: run once with the operator's approval, a DIAGNOSIS without GO or NO-GO ([result](#result-2026-12-30)). Closed: no second run.** Decision [OD-63](DECISIONS.md#od-63), AQ #38. The plan is
 [PLAN.json](../evidence/feasibility-map/PLAN.json): rules, hashes and numbers of bars, no size of a move. Code: `tools/research/feasibility_map.py`, one script on readers that exist; no engine and no module.
 
 Plan sha256: `34eb644c23d5ddee746bf27a0d4def5ad4c3b906069c08cd67dd4638b3025ada`
+
+## Result (2026-12-30)
+
+Run once with the operator's approval, code of commit `1467cb86`, result [RESULT.json](../evidence/feasibility-map/RESULT.json) (sha256 `c66737db…`). It is a **DIAGNOSIS**: no GO, no NO-GO, no direction.
+
+**Where costs are small, there is too little history to prove anything. Where there is plenty of history, costs take the move.**
+
+All sessions together, normal costs. Break-even is the share of one-bar trades that must go the right way to pay the costs; the first figure is the earlier window (M1: 2018-2019 and 2020-2021, the others 2019-2020 and 2024-2025).
+
+| Timeframe | Mean move, bp | Raw cost, bp | Break-even Raw | Break-even Standard | Class Raw |
+|---|---:|---:|---:|---:|---|
+| M1 | 1.20 / 1.88 | 4.09 / 3.18 | none / none | none / none | IMPOSSIBLE / IMPOSSIBLE |
+| M5 | 3.80 / 3.73 | 3.66 / 2.13 | 98.1 % / 78.6 % | 83.3 % / 69.8 % | HIGH / HIGH |
+| M15 | 6.44 / 6.49 | 3.66 / 2.13 | 78.4 % / 66.4 % | 69.7 % / 61.4 % | HIGH / HIGH |
+| H1 | 12.82 / 13.28 | 3.66 / 2.13 | 64.3 % / 58.0 % | 59.9 % / 55.6 % | HIGH / MIDDLE |
+| H4 | 25.24 / 26.74 | 3.69 / 2.15 | 57.3 % / 54.0 % | 55.1 % / 52.8 % | MIDDLE / LOW |
+| D1 | 70.77 / 78.66 | 4.50 / 2.62 | 53.2 % / 51.7 % | 51.8 % / 51.0 % | LOW / LOW |
+
+**Sessions.** London/New York is the cheapest session in every timeframe that has sessions. Raw, normal costs:
+
+| | Break-even, earlier window | Break-even, later window |
+|---|---:|---:|
+| M1 | none | 92.7 % |
+| M5 | 75.2 % | 65.1 % |
+| M15 | 64.6 % | 58.7 % |
+| H1 | 57.4 % | 54.2 % |
+| H4 | 54.0 % | 52.3 % |
+
+* **M1 and M5** are HIGH or IMPOSSIBLE in every session, both windows and both accounts. **M15** is too, London/New York in 2024-2025 excepted (MIDDLE).
+* **LOW in both windows** with normal costs: D1 and H4 in London/New York on both accounts, H4 in London on Standard only. With stressed costs only D1 on Standard stays LOW in both.
+* The cost in basis points is lower in the later window because it is nearly fixed in USD and gold was dearer, not because a spread was measured to be smaller.
+
+**History needed.** One trade a day, Raw, normal costs, as a single test, the easiest of the three families:
+
+| | Right in 55 % of the trades | Right in 60 % | Share that would be seen in 1.5 years |
+|---|---:|---:|---:|
+| D1 | 48.9 / 11.8 years | 3.5 / 1.9 years | 63.6 % / 61.0 % |
+| H4, London/New York | 191.9 / 18.8 years | 5.0 / 2.3 years | 64.9 % / 61.7 % |
+| H1, London/New York | never / 252.6 years | 25.1 / 4.3 years | 68.2 % / 64.0 % |
+
+* **No cell meets both conditions** written before the run (LOW in both windows, and a history that exists): the untouched validation data hold 1.5 years.
+* Two cells come below 1.5 years, only in 2024-2025, only for a rule right in 60 % and only with a new, independent decision in every bar: H1 in London/New York (1.1 years) and H4 over all sessions (0.7). In 2019-2020 neither does.
+
+**The other feed.** M5 bars built from the ticks have moves 1.0044 times and ranges 0.992 times those of the broker, over 133 837 common bars. HistData can stand for our market in the size of a move, not in its cost.
+
+**What follows.** No trial is proposed from this map. A new idea on M1 or M5, and on M15 outside London/New York, must first say why its trades move much more than one usual bar. An idea on H4 or D1 can pay its costs but needs
+more years than we have, or an effect far above 55 %; dated swap is missing too as soon as a trade is held over midnight. The map judges one-bar trades: it is no verdict on Scalping protocol 6 or on Intraday, whose trades have stops, targets and other holding times.
+The run is used up: no second cut, no variant.
 
 ## The question
 
@@ -93,7 +141,7 @@ The intervals of point 1 are for reading and are no tests, so nothing is correct
 * the module that defines a session is bound by the plan; a run needs its exact sha256, starts once (also from another copy of the repository) and is used up when it breaks;
 * a run waits while another started study has no line in the ledger, and only released periods are named.
 
-## Command
+## Command (used once, 2026-12-30)
 
 ```bash
 uv run python -m tools.research.feasibility_map plan --ticks DIR --data DIR --costs FILE --out plan.json     # counts bars, measures nothing

@@ -685,7 +685,7 @@ Doc: `docs/phase-3/SF_MULTI_ASSET.md`, study 1: `docs/phase-3/SF_MULTI_ASSET_STU
 - `tools/research/volatility_check.py` (OD-56, `docs/phase-3/SF_VOLATILITY_CHECK.md`) runs once by its approved plan sha256, which binds the script and its readers. NO-GO closes it: no
   variant, no module.
 - `tools/research/tick_order_study.py` (T1, `docs/phase-3/SF_RESEARCH_INTELLIGENCE_1.md` section 5) ran once by its approved plan sha256: NO-GO. S7 is closed: no variant, no second run, no collection of ticks for it.
-- `tools/research/feasibility_map.py` (OD-63, `docs/phase-3/SF_FEASIBILITY_MAP.md`) describes cost against movement; one run by its approved plan sha256. Never add a mean move with its sign, a direction or a rule to it, and never
+- `tools/research/feasibility_map.py` (OD-63, `docs/phase-3/SF_FEASIBILITY_MAP.md`) describes cost against movement; it ran once by its approved plan sha256 (DIAGNOSIS) and is closed: no second run or cut. Never add a mean move with its sign, a direction or a rule to it, and never
   read a large move as an advantage.
 - `factors.compare` is the one control in time (hour AND minute, days without the event, its own error in every interval); `matched_means` may only take a result away. A rule that is an hour (`multi_asset.CLOCK_KINDS`) is
   compared with the other hours, no other rule may be. A change of any of them must pass `test_judging_code.py` with `MAQ_JUDGE_WORLDS=400`; never lower its limits, never judge an old verdict again with it.

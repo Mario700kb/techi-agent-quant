@@ -1,6 +1,6 @@
 {
  "format": "techi-knowledge-register/1",
- "reviewed": "2026-12-29",
+ "reviewed": "2026-12-30",
  "records": [
   {
    "id": "scalping.p6-rules",
@@ -2774,6 +2774,79 @@
      "quote": "no further family is proposed on these files",
      "hash_of": "section",
      "sha256": "6e53d948a722f90b826f5e443a8f1a47635fb58ca1c88151634890aa5799bbdd"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.feasibility-map",
+   "title": "Economic feasibility map: cost of a one-bar gold trade against the size of the move",
+   "family": "edge_discovery",
+   "class": "mechanism_study",
+   "status": "DIAGNOSIS",
+   "status_text": "A diagnosis without GO or NO-GO. One-bar trades on M1 and M5 do not pay their costs in any session unless a rule is right far more often than is plausible. D1, and H4 in London/New York, can pay them, but proving a rule there needs more years than exist. No trial follows from it.",
+   "date": "2026-12-30",
+   "version": "techi-feasibility-map/1, plan 34eb644c",
+   "commit": "1467cb86",
+   "period": "M1: 2018-12 to 2021-11 (HistData); M5 to D1: 2019-01 to 2020-12 and 2024-01 to 2025-09-24",
+   "sample": "6 timeframes in 2 windows; no selection unit, 12 executions",
+   "figures": [
+    {
+     "name": "Break-even share of right trades, M5, Raw, 2024-2025",
+     "value": "78.6",
+     "unit": "%"
+    },
+    {
+     "name": "The same, M15",
+     "value": "66.4",
+     "unit": "%"
+    },
+    {
+     "name": "The same, H1",
+     "value": "58.0",
+     "unit": "%"
+    },
+    {
+     "name": "The same, H4",
+     "value": "54.0",
+     "unit": "%"
+    },
+    {
+     "name": "The same, D1",
+     "value": "51.7",
+     "unit": "%"
+    }
+   ],
+   "limits": [
+    "Slippage is an assumption and the spread of earlier years a model; no fill of ours was measured.",
+    "A trade lasts exactly one bar: no stop, no target, no other holding time.",
+    "M1 comes from another feed than our broker's."
+   ],
+   "does_not_say": [
+    "Where gold goes: a large move is no advantage.",
+    "It is no verdict on Scalping protocol 6 or on Intraday.",
+    "Its figures for M15 to D1 come from the same bars: no evidence for or against a trend."
+   ],
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5",
+    "M15",
+    "H1",
+    "H4",
+    "D1"
+   ],
+   "mechanism_terms": [],
+   "related": [
+    "edge-discovery.cycle-1",
+    "scalping.t1-tick-order"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_FEASIBILITY_MAP.md",
+     "section": "Result (2026-12-30)",
+     "quote": "It is a **DIAGNOSIS**: no GO, no NO-GO, no direction.",
+     "hash_of": "section",
+     "sha256": "f46a6c1b57de6c27e2bf52561d2db82974044e9787de20da69aac8333f34539b"
     }
    ]
   },

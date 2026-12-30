@@ -180,6 +180,7 @@ LOOKS: dict[tuple[str, str], tuple[str, ...]] = {
     ("techi-multi-asset-study/1", "whole_plan"): ("multi-asset.study-1-opening-range",),
     ("techi-volatility-check/1", "whole_plan"): ("volatility.next-bar-size",),
     ("techi-tick-order-study/1", "whole_plan"): ("scalping.t1-tick-order",),
+    ("techi-feasibility-map/1", "whole_plan"): ("edge-discovery.feasibility-map",),
 }  # fmt: skip
 
 
