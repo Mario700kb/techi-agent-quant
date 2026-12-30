@@ -101,6 +101,7 @@ def test_every_read_answers_on_the_production_database(pg: TestClient) -> None:
         "get_intraday_results": {"from_date": first, "to_date": last}, "get_session_review": {"session": last}, "read_study": {"id": "scalping.p6-replay"},
         "search_studies": {"text": "opening range"}, "inspect_strategy": {"version_id": "a" * 64}, "get_research_campaign": {"campaign": "rc-0001"},
         "get_learning_insights": {"version_id": "a" * 64}, "check_strategy_feasibility": {"draft_id": "b" * 32},
+        "check_idea_economics": {"holding_minutes": 5, "style": "scalping"}, "get_strategy_status": {"version_id": "a" * 64},
     }  # fmt: skip
     answers: dict[str, Any] = {}
     for name in READS:
@@ -116,4 +117,5 @@ def test_every_read_answers_on_the_production_database(pg: TestClient) -> None:
     assert sum(t["n"] for t in answers["get_scalping_period"]["totals"]) == POSITIONS
     assert answers["get_scalping_trades"]["total"] == POSITIONS // 2
     refused = {name for name, answer in answers.items() if isinstance(answer, str)}
-    assert refused <= {"inspect_strategy", "get_research_campaign", "get_learning_insights", "check_strategy_feasibility"}, refused
+    assert refused <= {"inspect_strategy", "get_research_campaign", "get_learning_insights", "check_strategy_feasibility", "get_strategy_status"}, refused
+    assert answers["check_idea_economics"]["ended_families"]
