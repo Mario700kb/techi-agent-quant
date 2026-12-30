@@ -1505,6 +1505,9 @@ def _research_data(args: argparse.Namespace, settings: ApiSettings | None) -> in
     try:
         datasets.guard_filename(args.file.name)
         data = args.file.read_bytes()
+        # the worker and the trial count read the label from the file itself: a synthetic file that does not say so would count
+        if "synthetic" in args.source.lower() and datasets.header(data).get("source") != "synthetic":  # fmt: skip
+            raise datasets.DatasetRefused("synthetic_not_declared", "the file's own header must say # source=synthetic")  # fmt: skip
         exposure: list[dict[str, Any]] = []
         database = None
         if settings is not None:

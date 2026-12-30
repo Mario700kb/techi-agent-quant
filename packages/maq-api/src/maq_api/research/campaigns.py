@@ -6119,12 +6119,17 @@ def _paper_eligibility(
     for version, e in evaluations.items():
         dev = e["stages"].get("development", {}).get("status")
         rob = e["stages"].get("robustness", {}).get("status")
-        eligible = qualification.exploratory_paper_eligible(
+        passed = qualification.exploratory_paper_eligible(
             dev, rob
         )  # C3: the one eligibility rule
+        ids = [r["evidence"] for s in e["stages"].values() for r in s.get("runs") or [] if r.get("evidence")]  # fmt: skip
+        invented = passed and session.scalar(select(ResearchEvidence.evidence_id).where(
+            ResearchEvidence.evidence_id.in_(ids), ResearchEvidence.data_authorization == "synthetic").limit(1))  # fmt: skip
+        eligible = passed and not invented  # invented bars are never a reason for PAPER
         out.append({"strategy_version": version, "eligible": eligible, "label": qualification.EXPLORATORY_LABEL,
                     "auto_enroll": bool(content["exploratory_paper"]["auto_enroll"]) and eligible,
-                    "reason": "development and robustness passed" if eligible else
+                    "reason": "passed on synthetic data: no evidence" if invented else
+                    "development and robustness passed" if eligible else
                     f"development {dev or 'not run'}, robustness {rob or 'not run'}"})  # fmt: skip
     return out
 

@@ -239,7 +239,8 @@ def test_passing_versions_get_robustness_ranking_and_paper_eligibility(client: T
         c["robustness"] == "pass" for c in outcome["candidates"]
     )  # the second D source ran for both
     assert outcome["executions"] == 8  # 4 development + 4 robustness
-    assert all(p["eligible"] and not p["auto_enroll"] for p in outcome["exploratory_paper"])
+    # both stages passed, but on synthetic bars: never a reason for PAPER (test_edge_first_flow.py has the eligible case)
+    assert {(p["eligible"], p["auto_enroll"], p["reason"]) for p in outcome["exploratory_paper"]} == {(False, False, "passed on synthetic data: no evidence")}  # fmt: skip
     # P0-06: dev + robustness pass is a robust candidate, never "qualified" (no formal qualification record exists)
     with _ctx(client).database.session() as db:
         view = campaigns.summary(db, key, lab["store"].index())

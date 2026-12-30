@@ -146,6 +146,18 @@ def test_the_host_command_inspects_offline_and_registers_only_with_execute(
     assert cli(["research-data", "inspect", "--file", str(late)]) == 3
 
 
+def test_a_file_called_synthetic_must_say_so_itself(tmp_path: Path, capsys: Any) -> None:
+    """The worker reads the label from the file: a synthetic file without it would count as development data."""
+    f = tmp_path / "XAUUSD_M5_2019.csv"
+    f.write_bytes(export_2019())
+    command = ["research-data", "inspect", "--file", str(f), "--source"]
+    assert cli([*command, "Synthetic bars"]) == 3
+    assert "synthetic_not_declared" in capsys.readouterr().err
+    assert cli([*command, "operator export"]) == 0
+    f.write_bytes(b"# source=synthetic\n" + export_2019())
+    assert cli([*command, "synthetic"]) == 0
+
+
 # ---------------------------------------------------------------------------- cost register
 def _profile(**change: Any) -> dict[str, Any]:
     unavailable = {"value": None, "basis": "unavailable"}
