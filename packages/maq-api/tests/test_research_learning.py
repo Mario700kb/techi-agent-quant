@@ -218,6 +218,10 @@ def test_an_older_idea_cannot_take_a_version_that_has_its_result(lab: TestClient
     key = lab.post(f"{API}/hypotheses", json={**body, **reauth(lab)}).json()["key"]
     late = lab.post(f"{API}/hypotheses/{key}/status", json={"status": "under_test", "reason": "it passed", "base_version": 1, "applies_to": [strategy], **reauth(lab)})
     assert late.status_code == 422 and "already has a result" in late.json()["message"] and late.json()["field"] == "applies_to"
+    study = {"criteria": "at least 0.1 R", "trial_budget": 1}
+    named = lab.post(f"{API}/hypotheses", json={**body, "study": study, "applies_to": [strategy], **reauth(lab)})
+    assert named.status_code == 422 and "criteria are written before a test" in named.json()["message"]
+    assert lab.post(f"{API}/hypotheses", json={**body, "study": study, "applies_to": ["a" * 64], **reauth(lab)}).status_code == 201
 
 
 def test_a_hypothesis_holds_no_secret_and_no_unknown_field(lab: TestClient) -> None:

@@ -153,24 +153,26 @@ def _key(session: Session) -> str:
     return f"h-{n:04d}"
 
 
-def create(session: Session, actor: str, body: dict[str, Any]) -> dict[str, Any]:
-    content = {"applies_to": [], **body, "format": FORMAT, "status": "proposed", "evidence_refs": body.get("evidence_refs") or [],
-               "qualification": QUALIFICATION}  # fmt: skip
-    content.pop("status_reason", None)
-    row = cv.propose(session, actor, KIND, _key(session), content, note="hypothesis proposed")
-    return cv.view(row)
-
-
 def _with_a_result(session: Session, versions: set[str]) -> set[str]:
     """The versions somebody could already have picked by their result: accepted evidence, or a recorded backtest."""
     return {*session.scalars(select(ResearchEvidence.strategy_version).where(ResearchEvidence.strategy_version.in_(versions))),
             *session.scalars(select(FactoryTrial.strategy_version_id).where(FactoryTrial.strategy_version_id.in_(versions), ~FactoryTrial.kind.startswith("evidence_", autoescape=True)))}
 
 
+def create(session: Session, actor: str, body: dict[str, Any]) -> dict[str, Any]:
+    content = {"applies_to": [], **body, "format": FORMAT, "status": "proposed", "evidence_refs": body.get("evidence_refs") or [],
+               "qualification": QUALIFICATION}  # fmt: skip
+    content.pop("status_reason", None)
+    if content.get("study") and (known := sorted(_with_a_result(session, {a for a in content["applies_to"] if isinstance(a, str)}))):
+        raise _bad(f"applies_to: {known[0][:12]} already has a result; criteria are written before a test, not after it", "applies_to")
+    row = cv.propose(session, actor, KIND, _key(session), content, note="hypothesis proposed")
+    return cv.view(row)
+
+
 def change_status(session: Session, actor: str, key: str, *, status: str, reason: str,
                   evidence_refs: list[str], base_version: int, applies_to: list[str] | None = None) -> dict[str, Any]:  # fmt: skip
     """``applies_to`` names the versions that were written for the idea, once: when its test begins. Nobody may choose them after a result:
-    a version that already has one is refused."""
+    a version that already has one is refused, here and in ``create`` for an idea that states its criteria."""
     latest = cv.latest_version(session, KIND, key)
     if latest == 0:
         raise cv.VersionError(404, "unknown_hypothesis", f"no hypothesis {key}")
