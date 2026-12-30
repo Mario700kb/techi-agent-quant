@@ -152,7 +152,7 @@ Nothing recorded was filled in afterwards. No limit, quorum, model or weight cha
 
 ## 11. The limit of tool calls
 
-OD-63, AQ #39, 2026-12-30. Release v03.44.0-rc1, not installed: the installation needs the operator's approval.
+OD-63, AQ #39, 2026-12-30. Installed 2026-12-30 with v03.44.0-rc1 ([record](../evidence/deploy/V03440_RC1_DEPLOYMENT.json)).
 
 **Found:** 40 calls for one answer, fixed in code. Two of the ten stored answers used all 40, and 35 calls of each were searches and single studies. The refusal reached the model as one word, was written nowhere, and also stopped
 `propose_recommendation`: neither answer stored one.

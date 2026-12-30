@@ -21,7 +21,7 @@ the release lines in Git, the deployment reports and the operator session memory
 - **State and release status:** current state is in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md); release gates are
   in [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
 
-## v03.6.0-rc1 … v03.43.0-rc1 (2026-12-01 … 2026-12-29): one entry per deployment record
+## v03.6.0-rc1 … v03.44.0-rc1 (2026-12-01 … 2026-12-30): one entry per deployment record
 
 Generated on 2026-12-22 from [`docs/evidence/deploy/*_DEPLOYMENT.json`](docs/evidence/deploy/) and checked by hand on a
 sample; the record is the authority for every detail (images, backups, QA, observation, rollback). Newest first. The
@@ -41,6 +41,7 @@ current production state is the generated block in [docs/PROJECT_STATE.md](docs/
 
 | Release | Date (UTC) | Commit | Migration | Scope | Approval | Record |
 |---|---|---|---|---|---|---|
+| v03.44.0-rc1 | 2026-12-30 | `e4d8836` | none (0028) | Tool calls of the AI assistant: up to 12 studies in one call with filters, calls of one answer and kept calls for recommendations as settings, an analysis cut short goes on by the operator's click; result of the feasibility map in the register; API, dashboard `67126553984a` | operator, 2026-12-30 | [V03440_RC1](docs/evidence/deploy/V03440_RC1_DEPLOYMENT.json) |
 | v03.43.0-rc1 | 2026-12-29 | `fd139eb` | none (0028) | Research intelligence, cycle 1: MFE/MAE of every new backtest as a diagnosis; the recorded studies, the baseline and what is new on the card before a strategy is written; the judging code corrected (L1 to L6); T1 recorded as NO-GO; API, research worker and engine, dashboard `f3c994f991c2` | operator, 2026-12-30 local time | [V03430_RC1](docs/evidence/deploy/V03430_RC1_DEPLOYMENT.json) |
 | v03.42.0-rc1 | 2026-12-29 | `2e53f82` | none (0028) | First improvement cycle: the assistant's five recommendations audited and followed to a measurement; one rule for the reason of a refusal; Scalping pauses keep limit, value and cause; failed provider calls by kind; one real backup restored in isolation by the operator; API, dashboard `77fa9ed41485` | operator, 2026-12-29 | [V03420_RC1](docs/evidence/deploy/V03420_RC1_DEPLOYMENT.json) |
 | v03.41.0-rc1 | 2026-12-28 | `2329859` | none (0028) | AI Control Center: isolated drafts, one approval for register and test, progress and result in the same chat, whole periods instead of the last 30 positions, 74 recorded studies, recommendations with outcome, review of a session, quotas in the settings; the open drawer never covers a stop on a desktop or tablet; API, dashboard `66b429ce58e7` | operator, 2026-12-29 local time | [V03410_RC1](docs/evidence/deploy/V03410_RC1_DEPLOYMENT.json) |

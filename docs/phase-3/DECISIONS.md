@@ -1945,7 +1945,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **The third direction is not approved:** the 50 pairs of the shadow experiments stay as they are.
 - **Trend on H4 and D1:** checked for changes only. History, classes and swap are as on 2026-12-27, so [OD-56](#od-56) stands and nothing was repeated.
 - **Unchanged by it:** OD-07, OD-44, OD-57, strategies, risk, Fusion; the broker's M1 stays in quarantine.
-- **Not approved by it:** a campaign, a backtest, a purchase, an installation. The run of the map needed its own approval by sha256.
+- **Not approved by it:** a campaign, a backtest, a purchase, an installation. The run of the map needed its own approval by sha256. The installation of part A came separately: **installed on 2026-12-30** with
+  [v03.44.0-rc1](../evidence/deploy/V03440_RC1_DEPLOYMENT.json).
 - **The map was approved separately (2026-12-30, written, plan `34eb644c`) and run once the same day:** a DIAGNOSIS. One-bar trades on M1 and M5 do not pay in any session; H4 in London/New York and D1 can pay their costs, but proving a rule there needs more years than exist. No trial follows from it.
 - **Built:** [AI_CONTROL_CENTER.md, section 11](AI_CONTROL_CENTER.md#11-the-limit-of-tool-calls), [SF_FEASIBILITY_MAP.md](SF_FEASIBILITY_MAP.md).
 

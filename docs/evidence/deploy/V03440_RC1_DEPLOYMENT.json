@@ -1,0 +1,40 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.44.0-rc1: tool calls of the AI assistant (OD-63): reading in groups, limits as a setting, kept calls for recommendations, continuation by the operator's click; nothing that trades changes",
+ "release_commit": "e4d8836b2d94 (API, dashboard); research worker and engine stay at fd139eb4c3bb, the assistant container at 54c1987b09f5",
+ "commits": [
+  "436f3a28",
+  "7287db9e",
+  "ca8ea662",
+  "4b200a6b",
+  "1467cb86",
+  "a33938f4",
+  "3213597e",
+  "e4d8836b"
+ ],
+ "approval": "operator, 2026-12-30 (chat): \"po, miratoj instalimin e v03.44.0-rc1 (e4d8836b) në techi-bot\": one restart of the API and the new dashboard",
+ "images": {
+  "api": "sha256:36f59e3f470a6c710b13555849b6e256013f13827088662fcc1f99fd2990fc3c (commit e4d8836b2d94; grype 0 critical)",
+  "assistant": "sha256:7cedb687dee650e1ecdc39cc8802049802f2e4e741c1aba8be4ca27867369ac3 (unchanged)",
+  "research_worker": "sha256:81a83eee05968965c895cc27d0ef17c18883ad6938bebdb4ae2f778d5a9ded43 (unchanged)",
+  "research_engine": "sha256:b07c7250e16ef637bd7d9626730fbde4cfe7f43b0079e9e6f7781404b6867d31 (unchanged)",
+  "others": "unchanged (mt5, mt5-ea, postgres, proxy)"
+ },
+ "previous_images": {
+  "api": "sha256:5a6cdacde10e05d9f25a1a54a90a61e91c000cc18f8b1a81fd69437f9fa16679 (v03.43.0-rc1)"
+ },
+ "dashboard": "release 67126553984a (previous f3c994f991c2)",
+ "settings": "none: the API image only",
+ "qa": "Full CI (52736786335) and Fast (52736772582) success on e4d8836b; Security (52736791187) success on the second attempt: in the first, one PostgreSQL part failed because a test found the digits of the simulated login in the microseconds of a time (test corrected in 28eb26e8, not part of the image). Independent review: the six earlier corrections verified, six new points corrected and rechecked, the code judged ready; two of its last three small remarks corrected with tests after its report, the third cannot happen today. Update and way back rehearsed with the final image on a throw-away PostgreSQL 18.7 (19 checks). Functions tried in a browser with synthetic data and a simulated client. On the host: dry runs of installation and rollback, every installed Python file against its recorded sha256, the package proof. Not done before the installation: an answer of the real Claude with the new functions",
+ "migration": "none (schema stays 0028_ai_assistant)",
+ "backups": [
+  "techi-backup-20261230T114129Z (verified by techi-deploy)"
+ ],
+ "deploy": "2026-12-30 UTC, no position open, no analysis and no research running: 11:42:55Z api container recreated, once; 11:43:05Z dashboard switched",
+ "observation": "5 minutes (to 11:48:12Z): clean, 0 restarts, 0 error lines in the api and the worker, recorded facts and open positions identical",
+ "post_checks": "only the api changed; the Intraday terminal gives quotes; Scalping P6 recovered at 11:43:00Z and runs; the operator's assistant settings were kept (40 calls, 6 kept); the assistant container is reached; locks True/False/False; all nine audited recommendations are read, none marked as successful by the release",
+ "rollback": "release-v034400/software.sh rollback (previous api image and dashboard f3c994f991c2); no schema change. With limits other than 40 and 6 saved, the assistant stays closed there until its settings are saved again",
+ "open": [
+  "the operator tries the new functions with the real Claude from the dashboard; after it this development cycle ends"
+ ]
+}

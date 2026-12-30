@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03430_RC1_DEPLOYMENT.json`](evidence/deploy/V03430_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03440_RC1_DEPLOYMENT.json`](evidence/deploy/V03440_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.43.0-rc1: research intelligence, cycle 1 (OD-62): MFE/MAE as a diagnosis, evidence before a new strategy, corrected judging code L1 to L6, result of T1; nothing that trades changes** |
-| Commits | `106c2bbb`; `b14cc20b`; `18a1504e`; `261983e0`; `aafa13b6`; `fd139eb4` |
-| Image digests (short) | api `5a6cdacd`, assistant `7cedb687`, research_engine `b07c7250`, research_worker `81a83eee` |
+| Release | **v03.44.0-rc1: tool calls of the AI assistant (OD-63): reading in groups, limits as a setting, kept calls for recommendations, continuation by the operator's click; nothing that trades changes** |
+| Commits | `436f3a28`; `7287db9e`; `ca8ea662`; `4b200a6b`; `1467cb86`; `a33938f4`; `3213597e`; `e4d8836b` |
+| Image digests (short) | api `36f59e3f`, assistant `7cedb687`, research_engine `b07c7250`, research_worker `81a83eee` |
 | Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261229T231027Z (verified by techi-deploy) |
-| Rollback target | release-v034300/software.sh rollback (previous api image and dashboard 77fa9ed41485), then worker_deploy.sh rollback (worker, engine and launcher); no schema change |
+| Backups | techi-backup-20261230T114129Z (verified by techi-deploy) |
+| Rollback target | release-v034400/software.sh rollback (previous api image and dashboard f3c994f991c2); no schema change. With limits other than 40 and 6 saved, the assistant stays closed there until its settings ar... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
