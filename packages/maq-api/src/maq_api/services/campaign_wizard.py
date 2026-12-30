@@ -245,7 +245,7 @@ def _recorded(session: Session, fields: Mapping[str, Any]) -> list[dict[str, Any
                 if (family.key, instrument, timeframe) not in seen:
                     seen.add((family.key, instrument, timeframe))
                     if ended.open_points:
-                        code = "knowledge.family_near"
+                        code = "knowledge.family_near" if family.state == "closed" else "knowledge.family_parked_near"
                     else:
                         code = "knowledge.family_closed" if family.state == "closed" else "knowledge.family_parked"
                     warn(f"closed_{family.key}_{instrument}_{timeframe}", field, code, timeframe=timeframe, family=family.title,

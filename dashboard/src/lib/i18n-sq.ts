@@ -6760,6 +6760,7 @@ export const SQ: Record<string, string> = {
   "Refused": "Të refuzuara",
   "close to an ended family on {timeframe} ({decision}): {family}. This kind of entry covers more: check whether it is the same rule": "afër një familjeje të mbyllur në {timeframe} ({decision}): {family}. Ky lloj hyrjeje përfshin më shumë: kontrollo nëse është i njëjti rregull",
   "closed family on {timeframe} ({decision}): {family}. A new test needs a reason why it is different": "familje e mbyllur në {timeframe} ({decision}): {family}. Një provë e re kërkon një arsye pse është ndryshe",
+  "close to a parked family on {timeframe} ({decision}): {family}. Check whether it is the same rule": "afër një familjeje të pezulluar në {timeframe} ({decision}): {family}. Kontrollo nëse është i njëjti rregull",
   "parked family on {timeframe} ({decision}): {family}": "familje e pezulluar në {timeframe} ({decision}): {family}",
   "{count} recorded studies tested the entry idea of {version} on {timeframe}; read them before a new counted trial": "{count} studime të regjistruara e kanë provuar idenë e hyrjes së {version} në {timeframe}; lexoji para një prove të re të numëruar",
   "over {minutes} minutes the round trip costs {share}% of the typical move": "për {minutes} minuta, hyrja dhe dalja kushtojnë {share}% të lëvizjes tipike",

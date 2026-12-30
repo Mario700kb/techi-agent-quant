@@ -55,6 +55,7 @@ _TEMPLATES: dict[str, str] = {
                                "different",
     "knowledge.family_near": "close to an ended family on {timeframe} ({decision}): {family}. This kind of entry covers more: check "
                              "whether it is the same rule",
+    "knowledge.family_parked_near": "close to a parked family on {timeframe} ({decision}): {family}. Check whether it is the same rule",
     "knowledge.family_parked": "parked family on {timeframe} ({decision}): {family}",
     "knowledge.earlier_studies": "{count} recorded studies tested the entry idea of {version} on {timeframe}; read them "
                                  "before a new counted trial",

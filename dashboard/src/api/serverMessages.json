@@ -24,6 +24,7 @@
   "knowledge.family_closed": "closed family on {timeframe} ({decision}): {family}. A new test needs a reason why it is different",
   "knowledge.family_near": "close to an ended family on {timeframe} ({decision}): {family}. This kind of entry covers more: check whether it is the same rule",
   "knowledge.family_parked": "parked family on {timeframe} ({decision}): {family}",
+  "knowledge.family_parked_near": "close to a parked family on {timeframe} ({decision}): {family}. Check whether it is the same rule",
   "ledger.excluded_crypto_paper": "crypto PAPER ledger {engine}: excluded until decision D8",
   "ledger.excluded_ea_demo": "EA DEMO portfolio trades: broker-executed results are read from execution_deals only",
   "ledger.excluded_lab_deals": "lab terminal deals: neither a PAPER nor a DEMO result",

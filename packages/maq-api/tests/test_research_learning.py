@@ -212,6 +212,14 @@ def test_hypotheses_need_eligible_evidence_and_follow_their_edges(lab: TestClien
     assert [h["key"] for h in listed] == [key] and listed[0]["content"]["status"] == "under_test"
 
 
+def test_an_older_idea_cannot_take_a_version_that_has_its_result(lab: TestClient) -> None:
+    strategy = imported(lab, "synthetic")["strategy_version"]
+    body = {"title": "idea first", "mechanism": "m", "prediction": {"metric": "summary.expectancy", "direction": "at_least", "size": 0.1}, "falsification": "f", "source": "operator"}
+    key = lab.post(f"{API}/hypotheses", json={**body, **reauth(lab)}).json()["key"]
+    late = lab.post(f"{API}/hypotheses/{key}/status", json={"status": "under_test", "reason": "it passed", "base_version": 1, "applies_to": [strategy], **reauth(lab)})
+    assert late.status_code == 422 and "already has a result" in late.json()["message"] and late.json()["field"] == "applies_to"
+
+
 def test_a_hypothesis_holds_no_secret_and_no_unknown_field(lab: TestClient) -> None:
     body = {"title": "x", "mechanism": "y", "prediction": {"metric": "summary.net", "direction": "increase",
             "size": 1}, "falsification": "z", "applies_to": [STRATEGY], "source": "operator", "api_key": "sk-1"}  # fmt: skip

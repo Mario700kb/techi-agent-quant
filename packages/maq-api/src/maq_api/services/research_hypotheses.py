@@ -25,7 +25,7 @@ from typing import Any, Final
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import ResearchEvidence
+from maq_api.db.models import FactoryTrial, ResearchEvidence
 from maq_api.permissions import Permission
 from maq_api.services import config_versions as cv
 
@@ -161,9 +161,16 @@ def create(session: Session, actor: str, body: dict[str, Any]) -> dict[str, Any]
     return cv.view(row)
 
 
+def _with_a_result(session: Session, versions: set[str]) -> set[str]:
+    """The versions somebody could already have picked by their result: accepted evidence, or a recorded backtest."""
+    return {*session.scalars(select(ResearchEvidence.strategy_version).where(ResearchEvidence.strategy_version.in_(versions))),
+            *session.scalars(select(FactoryTrial.strategy_version_id).where(FactoryTrial.strategy_version_id.in_(versions), ~FactoryTrial.kind.startswith("evidence_", autoescape=True)))}
+
+
 def change_status(session: Session, actor: str, key: str, *, status: str, reason: str,
                   evidence_refs: list[str], base_version: int, applies_to: list[str] | None = None) -> dict[str, Any]:  # fmt: skip
-    """``applies_to`` names the versions that were written for the idea, once: when its test begins. Nobody may choose them after a result."""
+    """``applies_to`` names the versions that were written for the idea, once: when its test begins. Nobody may choose them after a result:
+    a version that already has one is refused."""
     latest = cv.latest_version(session, KIND, key)
     if latest == 0:
         raise cv.VersionError(404, "unknown_hypothesis", f"no hypothesis {key}")
@@ -173,6 +180,11 @@ def change_status(session: Session, actor: str, key: str, *, status: str, reason
                               "status")  # fmt: skip
     if applies_to and (current.get("status"), status) != ("proposed", "under_test"):
         raise _bad("applies_to: the versions are named when the test begins, never later", "applies_to")
+    if new := set(applies_to or []) - set(current.get("applies_to") or []):
+        if evidence_refs:
+            raise _bad("evidence_refs: a version that is named now has no result yet", "evidence_refs")
+        if known := sorted(new & _with_a_result(session, new)):
+            raise _bad(f"applies_to: {known[0][:12]} already has a result; an idea is not judged by a test that was read before", "applies_to")
     content = {**current, "status": status, "status_reason": reason,
                "applies_to": sorted(set(current.get("applies_to") or []) | set(applies_to or [])),
                "evidence_refs": sorted(set(current.get("evidence_refs") or []) | set(evidence_refs))}  # fmt: skip

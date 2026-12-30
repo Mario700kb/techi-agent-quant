@@ -128,6 +128,19 @@ def test_nobody_chooses_the_versions_after_the_result(client: TestClient, lab: d
                 hyp.change_status(db, lab["actor"], key, status=status, reason="other one", evidence_refs=[], base_version=2, applies_to=[other])
 
 
+def test_a_version_with_a_result_cannot_become_the_test_of_an_older_idea(client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    first, second = lab["versions"][:2]
+    with _ctx(client).database.session() as db:
+        key = hyp.create(db, lab["actor"], _idea())["key"]
+        with pytest.raises(cv.VersionError, match="no result yet"):
+            hyp.change_status(db, lab["actor"], key, status="under_test", reason="start", evidence_refs=["e" * 64], base_version=1, applies_to=[first])
+        assert hyp._with_a_result(db, {first, second}) == set()
+        monkeypatch.setattr(hyp, "_with_a_result", lambda _, versions: versions & {second})
+        with pytest.raises(cv.VersionError, match="already has a result"):
+            hyp.change_status(db, lab["actor"], key, status="under_test", reason="start", evidence_refs=[], base_version=1, applies_to=[first, second])
+        assert hyp.change_status(db, lab["actor"], key, status="under_test", reason="start", evidence_refs=[], base_version=1, applies_to=[first])["content"]["status"] == "under_test"
+
+
 def test_the_small_map_is_the_recorded_one() -> None:
     kept, whole = feasibility.recorded_map(), json.loads((ROOT / "docs/evidence/feasibility-map/RESULT.json").read_text())
     assert kept["plan_sha256"] == whole["plan_sha256"]
