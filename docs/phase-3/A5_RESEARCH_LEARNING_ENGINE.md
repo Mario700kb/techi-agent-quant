@@ -1,6 +1,6 @@
 # A5 Research Learning Engine (Learning Loop v2)
 
-Status: 2026-12-02, development line `techi/development`, **not deployed**. Operator decisions OD-09, OD-16, OD-17,
+Status: in production since v03.8.0-rc2 (2026-12-02; reconciled 2026-12-30); the validator is not installed there. Operator decisions OD-09, OD-16, OD-17,
 OD-18 and OD-19 were recorded on 2026-12-02 (docs/phase-3/DECISIONS.md). Design source: A0 doc 15 (Strategy Learning Loop
 v2). Nothing in A5 reaches a broker, changes a lock, promotes or activates a strategy, or reads the protected hold-out.
 

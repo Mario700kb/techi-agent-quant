@@ -102,7 +102,7 @@ datasets and the cost profile. Not useful before a new hypothesis exists; that h
   - New aggregation method `techi-aggregate/2` selected by the job field `gap_policy`; specs without it replay
     unchanged; the aggregation module joins the engine identity; trial kind `methodology_reevaluation`.
   - The rc-0021 development evidence is re-run under the new policy before robustness; a robustness pass on the
-    class-D 2019–2020 dataset is not validation. Status: in progress (not deployed).
+    class-D 2019–2020 dataset is not validation. Status: in production since v03.12.8-rc1 (2026-12-08; reconciled 2026-12-30).
   - Implementation details (lead decisions after independent QA, for operator review):
     - entries keep the legacy behaviour: a pending entry is dropped when a partial bucket lies between its signal
       and the next complete bucket (never filled late); only exits change;
@@ -220,7 +220,7 @@ datasets and the cost profile. Not useful before a new hypothesis exists; that h
     not activated. Scope rule: stabilization and completion of the December 8 MASTER_COMPLETION_ROADMAP only.
   - **Decision 2026-12-09 (operator): v03.13.1-rc1 accepted as the production baseline**, with the documented limitation
     that the authenticated SSE `domains` check is pending. Final stabilization (roadmap corrective items only):
-    committed in development, NOT deployed: campaign-list trial accounting memo + P1-10 `campaign_jobs` (migration 0022,
+    committed in development (all of it deployed the same day, next entry; reconciled 2026-12-30): campaign-list trial accounting memo + P1-10 `campaign_jobs` (migration 0022,
     `d845eb6`), P1-08 alert-mail readiness (sender BLOCKED until configured) + P1-09 memory limits (MT5 2048m from the
     measured 1362 / 1398 MiB peaks, OOM priorities) + sanitized NPM overlay (`79d7b94`). Awaiting approval: release
     with migration 0022 and backfill (294 links expected), the memory-limit recreate (MT5 restart window), the alert
@@ -371,13 +371,13 @@ The EA bridge stays inert: no HMAC key, 0 portfolios. Exploratory PAPER waits fo
   version (needs the source's own closure evidence). Recorded as a known limitation of v03.9.3-rc2.
 - **(RESOLVED in development, OD-44) Generator firewall vs the B3 specs (observation, 2026-12-04):** the generator now
   receives the executable spec fields only (`campaigns.executable_spec`).
-- **Unified architecture C1 (OD-45, 2026-12-04): implemented on `techi/development`, NOT deployed.** C2 (UI consolidation) and C3 (PAPER
+- **Unified architecture C1 (OD-45, 2026-12-04): in production since v03.9.4-rc1 (2026-12-04; reconciled 2026-12-30).** C2 (UI consolidation) and C3 (PAPER
   compatibility) DONE in development. Open: the EA-side acceptance of AI-generated agent_quant_mt5 versions (MQL5
   interpreter, Windows Phase A), the decision to release paid generation, registering the B3 hypotheses
   (preregistered criteria), a techi-market-research/2 snapshot for the M5 template (only the M15 template is generator-ready).
-- **Development learning eligibility (OD-44, 2026-12-04): implemented on `techi/development`, NOT deployed.** A read-only
+- **Development learning eligibility (OD-44, 2026-12-04): in production since v03.9.4-rc1 (2026-12-04; reconciled 2026-12-30).** Before it, a read-only
   preview on production (no AI, no rerun) found the 12 B3 IS records eligible: 89 development lessons, every generator
-  context firewall-clean. A release needs operator approval; AI generation stays unreleased either way.
+  context firewall-clean. Paid generation for research campaigns was released by the operator with v03.9.4-rc2 (2026-12-04).
 - **Previous wording:** the campaign learning context includes the strategy
   spec, and the B3 specs' `conventions` text holds a validation-span date, so `firewall.check` refuses it (fail closed).
   No effect while AI generation is unreleased; before releasing it, decide how the spec is presented to the generator.
@@ -413,19 +413,19 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | Phase | Status | Next concrete action | Blocking gate (see CRITICAL_PATH §5) |
 |---|---|---|---|
 | A0 | COMPLETE (PASS with waivers of I-01/I-03/I-04, 2026-11-30) | Done: waiver recorded (waiver granted 2026-11-30: [DECISIONS](phase-3/DECISIONS.md#operator-decisions-2026-12-11), "Record correction (2026-12-11)") | G0 |
-| A1 | STARTED (D3 development integrated) | D3 gateway fix (deadline 2027-03-14), then Part A | G3 (after the A2 P0 track) |
+| A1 | STARTED (D3 in production on both gateways: primary 2026-12-18, second terminal 2026-12-24; Part A and the Part B schema in production since v03.6.0-rc1, promotion off; reconciled 2026-12-30) | Operator's acceptance of D3 (AQ #10); closing the superseded phases (OD-30) | G3 |
 | A2 | STARTED (partial) | P0 track: host remote access, remote management and agent privileges (M-04..M-06), off-VM backup + restore drill, hold-out boundary | G0, G1 |
-| A3 | COMPLETE (CONDITIONAL PASS) 2026-12-01, development only | Condition: IRE-1 campaign-digest reproduction waits for OD-07. Release of the IRE phases needs a deployment approval | G6 |
-| A4 | STARTED (A4-1 and UI-4 cards DEPLOYED in v03.6.0-rc1; storage integration in RC v03.6.1-rc1) | Deploy v03.6.1-rc1 (API uploads); DEMO / Live PAPER imports wait for a contract-bound source (B1/B2) | deploy approval |
-| A5 | IMPLEMENTED (unblocked parts, 467ff26, not deployed; RC prepared) | A6 data (V spans); validator production install; paid-agent approval | G7 |
-| A6 | STARTED (RC v03.9.0-rc2 built, not deployed or signed; clock rule techi-histdata-clock/1; 72/72 HistData partitions verified, 6 incomplete in 2023-02..07; Dukascopy blocked) | Operator: confirm the clock rule; decide on the incomplete 2023 months; registration + exposure check; V classification; RC signing and deployment approval | OD-34, operator approval |
-| A7 | NOT STARTED | Epoch freeze + read-only counterfactual | G8 |
-| A8 | STARTED (UI-1 deployed and accepted 2026-11-30) | UI-2 (needs its own OD-26 scope) | G9 |
+| A3 | COMPLETE (CONDITIONAL PASS) 2026-12-01; research worker in production since 2026-12-04 (OD-09; reconciled 2026-12-30) | Condition: IRE-1 campaign-digest reproduction on seen data stays open | G6 |
+| A4 | STARTED (A4-1 and UI-4 cards DEPLOYED in v03.6.0-rc1; storage integration DEPLOYED in v03.6.1-rc1, 2026-12-01; reconciled 2026-12-30) | DEMO / Live PAPER imports wait for a contract-bound source (B1/B2) | — |
+| A5 | IMPLEMENTED; unblocked parts in production since v03.8.0-rc2 (2026-12-02; reconciled 2026-12-30) | The validator is not installed in production; paid agents stay closed; both need the operator's decision | G7 |
+| A6 | STARTED; in production since v03.9.0-rc3 (2026-12-04; reconciled 2026-12-30); clock rule techi-histdata-clock/1; 72/72 HistData partitions verified, 6 incomplete in 2023-02..07; Dukascopy blocked | V 2022-2023 stays reserved; any use of it is the operator's decision | OD-34, operator approval |
+| A7 | STARTED (partial): diagnostics and offline tools in production; the OD-07 scorecard measures since 2026-12-27 (reconciled 2026-12-30) | The measurement goes on; no action | G8 |
+| A8 | STARTED (UI-1 accepted 2026-11-30; dashboard V3.1 in production since 2026-12-22; AI assistant since 2026-12-28; reconciled 2026-12-30) | Refine in place only | G9 |
 | A9 | NOT STARTED | — | G12 |
-| B1 | IN PROGRESS (OD-14 = A; R6.4.1 F-3 Fix A + F-4 + F-2 default off committed `techi-gold-bot` `76216a5` on 2026-12-03; verify.py rc 0, host only) | Mutation-suite record; lab MetaEditor compile; package; independent QA | lab compile approval; install approval |
+| B1 | COMPLETE (CONDITIONAL PASS), see [PHASE_REGISTRY](roadmap/PHASE_REGISTRY.json) and the closure of Phase A on 2026-12-11 (reconciled 2026-12-30; before: OD-14 = A; R6.4.1 F-3 Fix A + F-4 + F-2 default off committed `techi-gold-bot` `76216a5` on 2026-12-03; verify.py rc 0, host only) | — (no install on a terminal is approved) | install approval |
 | B2 | NOT STARTED | Record the terminal state; then W9–W13 after B1 | G2 + B1 QA |
-| B3 | NOT STARTED | Close W8 (operator artefacts, OD-15) | G7 |
-| B4 | NOT STARTED | — | G10 |
+| B3 | STARTED (partial): the B3 hypotheses ran in rc-0002 / rc-0003, no qualified candidate (reconciled 2026-12-30) | None open; the closed families stay closed (OD-57) | G7 |
+| B4 | STARTED (partial): research campaigns run in production since v03.9.3-rc1 (2026-12-04), no qualified strategy (reconciled 2026-12-30) | A new campaign needs the operator's start | G10 |
 | B5 | **BLOCKED** | — | G11 (explicit written approval) |
 | B6 | NOT STARTED | EA location decision (OD-20) | — |
 
@@ -447,7 +447,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | Field | Content |
 |---|---|
 | Objective | Ship what is built but not released, in the smallest safe releases, and meet the D3 deadline |
-| Status | STARTED. D3 was integrated in development at `3423d23` with 269 prior targeted tests. Offline candidate checked and conditionally approved; deployment awaits A2 P0 closure or an explicit D3 exception. Operational acceptance remains pending. Production is v03.5.0. The v03.5.1 RC (`techi/v0351-release` 1a21bd9) is **not built and not deployed** (doc 10; `RELEASE_NOTES_v0351.md`) |
+| Status | STARTED. **Reconciled 2026-12-30:** D3 (`3423d23`) is in production on the primary gateway since 2026-12-18 and on the second since 2026-12-24; the operator's acceptance is open (AQ #10). Parts A and B of v03.5.1 went to production inside v03.6.0-rc1 (2026-12-01), promotion switched off. Record of 2026-11-28: production v03.5.0. The v03.5.1 RC (`techi/v0351-release` 1a21bd9) is **not built and not deployed** (doc 10; `RELEASE_NOTES_v0351.md`) |
 | Historical ids | `MT5-D3`, `MT5-D2`, `MT5-LU`, `v0351`, `RISK-025`, `SF-2B` (host decision), `OD-P5` (sealing), `LC`, `3.2a`, `P2.5/ADR-0013`, `3.7/ADR-0016`, `H3-B`, `H3-C`; closure records for the 17 phases **recommended** for closure as superseded (only after the operator decides OD-30) |
 | Dependencies | A2 P0 track (doc 17). Part B also needs the A2 stabilization track (DB role split) and PostgreSQL test evidence. Recommendation: if the P0 track slips past 2027-02-14, ship D3 as an exception ([CRITICAL_PATH §2](roadmap/CRITICAL_PATH.md#2-critical-path)) |
 | Required implementation | Step 1 below is time-critical. Each release needs its own deploy approval |
@@ -671,11 +671,11 @@ A1 required implementation, in order:
 > - **`v03.6.1-rc1`:** DEPLOYED 2026-12-01 17:23 UTC (`c7c80ace`). Evidence uploads are enabled, the store lives
 >   in `api_state` with its backup and restore verified, and `a55f0b79` is intact ([RELEASE_STATUS §6i](RELEASE_STATUS.md)).
 >
-> **Multi-terminal (2026-12-01, development only):** migration 0021 revision 2 accepted as the baseline and
+> **Multi-terminal (developed 2026-12-01):** migration 0021 revision 2 accepted as the baseline and
 > implemented (MT-1 schema, MT-2 writers, MT-3 API and dashboard `/terminals`); PostgreSQL 18.7 verified, `dbroles`
-> 31/31. Not deployed. MT-4 prepared, not installed ([MT4_SECOND_TERMINAL.md](architecture/MT4_SECOND_TERMINAL.md)).
+> 31/31. In production since v03.7.0-rc1 (2026-12-02), the second terminal with it (reconciled 2026-12-30; [MT4_SECOND_TERMINAL.md](architecture/MT4_SECOND_TERMINAL.md)).
 >
-> **MT-5 (2026-12-01, development only):** per-terminal gateway configuration, independent monitors with heartbeat,
+> **MT-5 (developed 2026-12-01, in production since v03.7.0-rc1; recording stays off):** per-terminal gateway configuration, independent monitors with heartbeat,
 > fail-closed identity, permissions (global AND terminal), reconciliation and attribution, opt-in recording, dashboard
 > status; verified on two isolated gateway apps. 0021 runbook: [migration-0021.md](../deploy/runbooks/migration-0021.md).
 >
@@ -733,7 +733,7 @@ Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture d
 | Field | Content |
 |---|---|
 | Objective | Windows and DEMO evidence becomes AQ data (M-19) |
-| Status | STARTED. **A4-1 DONE on development (2026-12-01)**, verified on PostgreSQL 18.7: migration 0020 (append-only), the importer, the read-only API (`/research/evidence`, `/research/legacy`, `/research/results`), the dashboard client types. `a55f0b79` imported, and W8 S01/S02 recorded as `LEGACY_UNVERIFIED`. Not deployed. `ea_*` tables are untouched ([verification](evidence/a4/A4_1_DEV_VERIFICATION.json)) |
+| Status | STARTED. **A4-1 DONE on development (2026-12-01)**, verified on PostgreSQL 18.7: migration 0020 (append-only), the importer, the read-only API (`/research/evidence`, `/research/legacy`, `/research/results`), the dashboard client types. `a55f0b79` imported, and W8 S01/S02 recorded as `LEGACY_UNVERIFIED`. In production since v03.6.0-rc1 (2026-12-01; reconciled 2026-12-30). `ea_*` tables are untouched ([verification](evidence/a4/A4_1_DEV_VERIFICATION.json)) |
 | Historical ids | `TQIP-P1-P2` (P1-1/P1-2 importer and DEMO ledger), `LIVE-PAPER` (evidence import) |
 | Dependencies | A3 (bundle format): met. A2 stabilization track (role split): met, deployed 2026-11-30 (AQ #13). Next task: [A4-1](architecture/A4_EVIDENCE_IMPORTER_TASK.md) |
 | Required implementation | (1) `research_*` append-only tables + importer, separate from `ea_*`. (2) Import of the W8 S01/S02 ZIPs. (3) DEMO ledger import. (4) Live PAPER evidence import, plus the shipped `Stop-LivePaper.ps1` OBS-04 fix. (5) Read-only cards, built inside the A8 dashboard track. Migration numbering must follow Part B's 0018 |
@@ -778,7 +778,7 @@ Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture d
 | Field | Content |
 |---|---|
 | Objective | Make PAPER evidence attributable and fix the exit geometry under controlled experiments (M-15, M-31) |
-| Status | NOT STARTED. AI-signal PAPER is deployed and running: 31 rows = 30 counted + 1 sizing_error; net −510.26 USD (doc 20 §6) |
+| Status | STARTED (partial), see §2 (reconciled 2026-12-30). Record of 2026-11-28: AI-signal PAPER is deployed and running: 31 rows = 30 counted + 1 sizing_error; net −510.26 USD (doc 20 §6) |
 | Historical ids | `TQIP-P5`, `F7`, `F17-A`, `AIR`, `3.4`, `3.5`, `CR-2`, `CR-3..5` (not authorised) |
 | Dependencies | A2 P0 track (OD-06, OD-07). The counterfactual replays quotes inside the open hold-out window, so it runs only under the OD-23 policy |
 | Required implementation | (1) Freeze an evaluation epoch. (2) Read-only counterfactual (TQIP P5-1), reusing the F18-B evidence. (3) Shadow A/B (P5-2) with pre-declared criteria and ≥ 50 trades per arm; needs a deploy approval. (4) SL/TP representative rule + optional Gemini `time_horizon` (`F17-A`). (5) Apply or hide the three AI-registry settings (`AIR`). (6) Crypto: record 3.4 acceptance (72 h + one restart); decide 3.5 and the crypto schedule (OD-24); CR-2 review ~2027-02-22. `CR-3..5` stay not authorised |
@@ -824,7 +824,7 @@ Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture d
 | Field | Content |
 |---|---|
 | Objective | Fix the confirmed DEMO-path defects in R6.4 (M-16) |
-| Status | NOT STARTED. R6.4 package 2e2bddbf is built but must not be installed (F-3, F-4 confirmed) |
+| Status | COMPLETE (CONDITIONAL PASS), see §2 (reconciled 2026-12-30). The R6.4 package 2e2bddbf must still not be installed (F-3, F-4 confirmed) |
 | Historical ids | `R6.4.1`, `R6.4` |
 | Dependencies | A0; OD-14 |
 | Required implementation | F-3: reset the slippage-failure counter and use `abs()`. F-4: entry counters after a D-3 close. Optional F-2: research limits on commission-adjusted equity. R6.2 stays disabled. Package + QA (TQIP P0-1). Gold Bot repo only |
@@ -854,7 +854,7 @@ Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture d
 | Field | Content |
 |---|---|
 | Objective | A research EA v2 that produces methodology-grade evidence (M-12, M-18) |
-| Status | NOT STARTED. R6.5 is BLOCKED on OD-16/OD-17 and on data. W8: technical PASS, data CONDITIONAL, financial FAIL (reported by the W8 report) |
+| Status | STARTED (partial), see §2 (reconciled 2026-12-30). W8: technical PASS, data CONDITIONAL, financial FAIL (reported by the W8 report) |
 | Historical ids | `W8`, `R6.3`, `R6.5`, `R6-C` (keep disabled), `TQIP-P6` (optional, tester-only) |
 | Dependencies | A6 (data), A3 (engine + manual Windows package). W8 closure can happen now (operator ~1 h) |
 | Required implementation | (1) Close W8/R6.3: the operator supplies the native report, Journal and Settings (OD-15). (2) R6.5 B-1..B-13: immutable versions; engine/2 with July regression; tick MFE/MAE; random-entry benchmark; period-class guard; provenance fields. (3) Hold-out guard on both clocks per OD-06 |

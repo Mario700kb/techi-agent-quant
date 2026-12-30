@@ -234,7 +234,8 @@
         "3.7/ADR-0016",
         "H3-B",
         "H3-C"
-      ]
+      ],
+      "status_note_2026_12_30": "Reconciled with production: D3 is in production on both gateways (primary 2026-12-18, second terminal 2026-12-24); the operator's acceptance is open (AQ #10). Parts A and B of v03.5.1 are in production since v03.6.0-rc1 (2026-12-01), promotion off."
     },
     {
       "id": "A2",
@@ -521,7 +522,8 @@
       "historical_phase_ids": [
         "EA-LAB"
       ],
-      "status_detail": "Architecture decided by the operator 2026-11-30 (OD-20): Docker-first, integrated in TECHI Quant; no permanent Windows research VM; native Windows only for manual tests (W-1..W-4). Title was \"Windows Research Lab\". 2026-12-01: COMPLETE (CONDITIONAL PASS), development only; see acceptance_result."
+      "status_detail": "Architecture decided by the operator 2026-11-30 (OD-20): Docker-first, integrated in TECHI Quant; no permanent Windows research VM; native Windows only for manual tests (W-1..W-4). Title was \"Windows Research Lab\". 2026-12-01: COMPLETE (CONDITIONAL PASS), development only; see acceptance_result.",
+      "status_note_2026_12_30": "Reconciled with production: Research worker in production since 2026-12-04 (OD-09). The open condition is unchanged."
     },
     {
       "id": "A4",
@@ -582,7 +584,8 @@
       "historical_phase_ids": [
         "TQIP-P1-P2",
         "LIVE-PAPER"
-      ]
+      ],
+      "status_note_2026_12_30": "Reconciled with production: Importer in production since v03.6.0-rc1, evidence storage since v03.6.1-rc1 (2026-12-01)."
     },
     {
       "id": "A5",
@@ -645,7 +648,8 @@
       ],
       "progress": "2026-12-02 A5 complete for every unblocked part (467ff26, not deployed): OD-09/16/17/18/19 decided and implemented (spans + firewall, profiles, N_raw trial accounting + experiments, Docker validator tested in dev, lessons, AI agent interfaces with paid calls disabled, strategy dossier, Research > Learning). Remaining: V spans and the first v2 iteration (A6 data), validator production install (capacity + authorization), paid agents (approval), factory G4 on combined N_raw via techi-prereg/2.",
       "status_note_2026_12_04": "Deployed (v03.8.0-rc2 onward; development learning OD-44 and the unified campaign loop OD-45 in v03.9.4). Not formally accepted.",
-      "status_note_2026_12_05": "C1-C3 (OD-45) implementation complete and deployed (v03.9.4-rc1..rc5)."
+      "status_note_2026_12_05": "C1-C3 (OD-45) implementation complete and deployed (v03.9.4-rc1..rc5).",
+      "status_note_2026_12_30": "Reconciled with production: In production since v03.8.0-rc2 (2026-12-02). The validator is not installed in production and paid agents stay closed."
     },
     {
       "id": "A6",
@@ -712,7 +716,8 @@
         "TQIP-P3"
       ],
       "progress": "2026-12-02 A6 infrastructure implemented (not deployed; docs/phase-3/A6_HISTORICAL_DATA.md): techi-dataset/1 manifests (header-first hold-out refusal, coverage, gaps, duplicates, timezone only with a verified rule, symbol spec, bid/ask availability, exposure-based classification proposal), immutable dataset register + host command research-data, techi-cost-profile/3 register (observed/modeled/unavailable, stress scenarios), techi-prereg/2 first v2 protocol draft (blocked), Research > Data, techi-bot capacity assessment. Blocked: no 2018-2023 export exists (OD-34), timezone verdicts per year, commission statement (OD-33), V classification decision, validator production approval.",
-      "status_note_2026_12_04": "Deployed (v03.9.0-rc3 onward): span firewall, dataset and cost registers, HistData D 2018-2021. Open limitation: no documented HistData holiday calendar (fail closed)."
+      "status_note_2026_12_04": "Deployed (v03.9.0-rc3 onward): span firewall, dataset and cost registers, HistData D 2018-2021. Open limitation: no documented HistData holiday calendar (fail closed).",
+      "status_note_2026_12_30": "Reconciled with production: In production since v03.9.0-rc3 (2026-12-04). V 2022-2023 stays reserved."
     },
     {
       "id": "A7",
@@ -786,7 +791,8 @@
         "CR-3..5",
         "F17-A"
       ],
-      "status_note_2026_12_04": "Started: A7 diagnostics and cost optimization deployed (RELEASE_STATUS §6e-§6f); no PAPER improvement accepted."
+      "status_note_2026_12_04": "Started: A7 diagnostics and cost optimization deployed (RELEASE_STATUS §6e-§6f); no PAPER improvement accepted.",
+      "status_note_2026_12_30": "Reconciled with production: The OD-07 scorecard measures since 2026-12-27 and is shown read-only since v03.39.0-rc1."
     },
     {
       "id": "A8",
@@ -858,7 +864,8 @@
         "SCH",
         "L10N"
       ],
-      "status_detail": "UI-1 deployed to production 2026-11-30 as v03.5.0-ui1-rc2 (commit 77bec76, image sha256:e685717c...), API only, schema 0017, after G0 and the OD-26 deployment approval; independent QA PASS WITH NITS. Accepted by the operator 2026-11-30 under the five-minute observation policy. UI-2..UI-4 not started or approved."
+      "status_detail": "UI-1 deployed to production 2026-11-30 as v03.5.0-ui1-rc2 (commit 77bec76, image sha256:e685717c...), API only, schema 0017, after G0 and the OD-26 deployment approval; independent QA PASS WITH NITS. Accepted by the operator 2026-11-30 under the five-minute observation policy. UI-2..UI-4 not started or approved.",
+      "status_note_2026_12_30": "Reconciled with production: Dashboard V3.1 in production since 2026-12-22, the AI assistant since 2026-12-28 (v03.40.0-rc1)."
     },
     {
       "id": "A9",

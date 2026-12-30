@@ -1,7 +1,7 @@
 # Passkey sign-in (WebAuthn): design
 
-Status: **APPROVED (OD-36 A, 2026-11-30) and IMPLEMENTED on `techi/development`; NOT deployed.** Production needs a
-separate operator approval (release candidate A7 RC7, see RELEASE_STATUS §6e). Sections 8–9 record what was built
+Status: **APPROVED (OD-36 A, 2026-11-30) and in production since A7 RC7 (2026-11-30, RELEASE_STATUS §6e;
+reconciled 2026-12-30).** Sections 8–9 record what was built
 where it differs from the proposal.
 
 ## 1. Why now

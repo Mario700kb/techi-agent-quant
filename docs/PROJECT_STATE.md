@@ -33,7 +33,7 @@ Generated from [`V03430_RC1_DEPLOYMENT.json`](evidence/deploy/V03430_RC1_DEPLOYM
 | Item | State | Evidence |
 |---|---|---|
 | A0 Full System Audit | **PASS** (2026-11-30): incident-specific waivers of I-01, I-03 and I-04 granted subject to the documented residual-risk checks ([SECURITY_AND_RISK §4](SECURITY_AND_RISK.md#4-process-incidents-and-the-hold-out-statement)). The hold-out is not untouched. | `work/a0-full-system-audit/21_A0_FINAL_ACCEPTANCE_REPORT.md` §1, §6 |
-| Phase A (Gold Bot R6.4.3 native + H8 native research executor) | **CLOSED 2026-12-11**, accepted with documented limitations; technical / functional only, no financial qualification, no trading authorization; EX5 allow-list change committed locally (`76183ba`), not deployed | [DECISIONS 2026-12-11 (final)](phase-3/DECISIONS.md) |
+| Phase A (Gold Bot R6.4.3 native + H8 native research executor) | **CLOSED 2026-12-11**, accepted with documented limitations; technical / functional only, no financial qualification, no trading authorization; EX5 allow-list change (`76183ba`) in production since v03.13.4-rc1 (2026-12-11; reconciled 2026-12-30) | [DECISIONS 2026-12-11 (final)](phase-3/DECISIONS.md) |
 | AI-signal PAPER scheduler | reactivation APPROVED 2026-12-11 (D-5), PAPER only; operator switch in the dashboard (reauth) | same |
 | Operator decisions OD-01..OD-35 | OD-25 A (local code and tests); OD-03 closed; OD-04/OD-05 dispositions; OD-20 decided; OD-06 A and OD-23 A approved; OD-26 approved for the UI-1 rc2 deployment (2026-11-30) | [Decision register](phase-3/DECISIONS.md#od-25) |
 | Protected hold-out | Never evaluated and never used for selection or tuning, but **not untouched** (I-01, I-08). The boundary is contested (C-02 → OD-06). | doc 21 §3; `findings.json` C-02 |
@@ -169,8 +169,8 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   `*.techi.com.al`, valid to 2027-02-05; NPM `<npm-proxy-ip>` → API :8000, source-restricted). The Caddy IP edge
   `https://<vm-ip>:8443` stays available. Verified read-only 2026-11-30.
 - **OD-36 A approved:** passkey (WebAuthn) sign-in, implemented on `techi/development` with the lockout threshold 10 and
-  safe recovery ([PASSKEY_DESIGN](phase-3/PASSKEY_DESIGN.md) §8–9). **Not deployed**: release candidate A7 RC7 awaits
-  a separate operator approval ([RELEASE_STATUS §6e](RELEASE_STATUS.md#6e-a7-releases-2026-11-30)).
+  safe recovery ([PASSKEY_DESIGN](phase-3/PASSKEY_DESIGN.md) §8–9). **Deployed 2026-11-30 with A7 RC7** (reconciled 2026-12-30;
+  [RELEASE_STATUS §6e](RELEASE_STATUS.md#6e-a7-releases-2026-11-30)).
 - **M-28 / OD-35 (read-only):** all home clients appear as the router address `<router-ip>`; through NPM a client-sent
   `X-Real-IP` sets the client address the API sees (rate-limit evasion, client-chosen session/audit address; no
   privilege). Recommended NPM change recorded in [OD-35](phase-3/DECISIONS.md#od-35); not made.
@@ -233,14 +233,14 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
 - **`v03.6.1-rc1` is DEPLOYED** (2026-12-01 17:23 UTC, `c7c80ace`, schema 0020; backup and restore of the store verified):
   - evidence storage in `api_state` with the reviewed overlay (API uploads);
   - multi-terminal foundations (`/terminals`, fail-closed routing, not wired to execution).
-- **Multi-terminal MT-1..MT-3 on development** (2026-12-01; not deployed; production stays at schema 0020):
+- **Multi-terminal MT-1..MT-3 on development** (2026-12-01; in production since v03.7.0-rc1, 2026-12-02; reconciled 2026-12-30):
   - migration `0021_trading_terminals` (revision 2, the accepted baseline): five tables, guards, append-only, FKs
     after the gateway_id check, protected downgrade; `dbroles` 31/31 on PostgreSQL 18.7;
   - `maq_api.execution_ledger`: audited DEMO bindings, idempotent deals and orders, fresh identity-checked snapshots;
     nothing is wired to execution;
   - `GET /terminals/{id}` and the dashboard page `/terminals`; missing data is shown as unavailable;
   - account risk limits are declared only (`enforced = false`); the current risk settings are unchanged.
-- **MT-4** prepared, not installed: [MT4_SECOND_TERMINAL.md](architecture/MT4_SECOND_TERMINAL.md) (operator decisions D-1..D-8).
+- **MT-4** (the second terminal, installed 2026-12-02 with v03.7.0-rc1): [MT4_SECOND_TERMINAL.md](architecture/MT4_SECOND_TERMINAL.md) (operator decisions D-1..D-8).
 - **v03.7.0-rc1 DEPLOYED** (2026-12-02, [RELEASE_STATUS §6k](RELEASE_STATUS.md)):
   - api `89686e32`, schema 0021, dbroles 31/31;
   - primary gateway kept on `b455c49a` (D3 gate);
@@ -255,7 +255,7 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
 - **v03.7.3-rc2 DEPLOYED** 2026-12-02 14:27 UTC (`1e23cf9`, image `bd5df3aa`): primary's phase from its activation; 5-minute observation clean. Open: ea investor credential (#25).
 - **v03.7.3-rc3 DEPLOYED** 2026-12-02 14:44 UTC (`e546a35`, image `9f270340`): primary bound to its active account *****361 when observed live (14:45:04); both accounts show connected with their terminal. Open: ea investor credential (#25).
 - **Multi-Terminal technical connectivity ACCEPTED** by the operator 2026-12-02 (v03.7.3-rc3); #25 stays open only for investor-only authentication acceptance (no broker authentication today).
-- **A5 Research Learning Engine IMPLEMENTED** 2026-12-02 (467ff26, not deployed): OD-09/16/17/18/19 decided by the operator and implemented; Docker validator tested in development (network none, read-only, no capabilities, write-once). Blocked: V spans and the first v2 iteration (A6 data), validator production install, paid agents. See docs/phase-3/A5_RESEARCH_LEARNING_ENGINE.md.
+- **A5 Research Learning Engine IMPLEMENTED** 2026-12-02 (467ff26; in production since v03.8.0-rc2, 2026-12-02): OD-09/16/17/18/19 decided by the operator and implemented; Docker validator tested in development (network none, read-only, no capabilities, write-once). Blocked: V spans and the first v2 iteration (A6 data), validator production install, paid agents. See docs/phase-3/A5_RESEARCH_LEARNING_ENGINE.md.
 - **v03.9.3-rc1 DEPLOYED** 2026-12-04 14:20 UTC (`57d790d`, api `6194a23b`): automated strategy lifecycle live for existing strategies (campaigns from Research > Backtest jobs; G2 sealed in every research run; robustness on HistData D 2018-2021 `ds-de3dd4a1e426080f`); AI generation/improvement and exploratory PAPER stay unreleased; B3 wave 1 preset ready, not started. N_raw 271, N_sel 19.
 - **B3 wave 1 run rc-0002** 2026-12-04 15:44-15:47 UTC: 4 of 12 backtests succeeded (H3-SPB, H3-SPB-V1: G1/G2/G3 fail); 8 H5/H1 jobs failed technically (timeframe resolution; IC Markets Memorial Day 2024 early close counted as missing data). Recorded `NO_QUALIFIED_CANDIDATE`, re-read as INCONCLUSIVE by rc2. N_raw 275, N_sel 21.
 - **v03.9.4-rc1 DEPLOYED** 2026-12-04 22:35 UTC (`bfd093b`, api `5921debb`, worker `28021e2b`, sandbox `b0a0c9e1` unchanged): integrated consolidation (OD-44 development learning; OD-45 C1 one orchestrator/generator/spending authority, C2 eight-area UI, C3 PAPER compatibility); 5-minute observation clean.
@@ -279,21 +279,21 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
 - **Production research worker RUNNING** 2026-12-04 10:40 UTC (OD-09): queued backtests run one at a time in a network-none sandbox on techi-bot; synthetic smoke job passed, evidence visible in Research; N_raw 271. Standard cost profile not runnable yet. [RELEASE_STATUS §6p](RELEASE_STATUS.md).
 - **v03.9.0-rc3 DEPLOYED** 2026-12-04 10:03 UTC (`56849cf`, image `8336b1fb`; unsigned under OD-38): A6 span firewall live; 47 HistData D datasets (2018-01..2021-11), cost profiles cp-0001 Raw / cp-0002 Standard (7 USD RT provisional) and the 6 B3 strategy versions registered; candidate V reserved, not validation-eligible; N_raw 271. Research engine worker not installed in production (OD-09). [RELEASE_STATUS §6o](RELEASE_STATUS.md).
 - **v03.8.0-rc2 DEPLOYED** 2026-12-02 16:35 UTC (`7a4b82c`, image `9134dac0`): A5 in production; rc1 (16:15) was rolled back at 16:17 because diagnostics refused native evidence with side 1/-1 (fixed). A6 started.
-- **A6 Historical Data Infrastructure IMPLEMENTED (dev, not deployed)** 2026-12-02: dataset manifests and register, cost register, first v2 protocol draft, Research > Data, techi-bot capacity assessment (8 vCPU, 15.6 GB RAM, 27 GB free). No 2018-2023 data exist yet: operator export required (OD-34).
-- **A6 alternative tick acquisition (dev, not deployed)** 2026-12-03: MT5 exports returned no 2018-2023 ticks. Dukascopy BLOCKED (free endpoint 429; bulk route is paid AWS S3 Requester Pays; terms forbid automated download without consent). HistData AVAILABLE: XAUUSD 2018-01 downloaded and verified (3,326,569 bid/ask ticks, 0 duplicates; constant 0.35 USD markup, never a cost; fixed-EST clock unverified), 30,468 M1 bars derived, not registered. 2018-2023 estimate 1-3 GiB originals. OD-33 ea-scalping statement registered as operational-only baseline (commission unverified). Bulk 2018-01 → 2023-12 stored on techi-bot `/srv/techi/research-acquisition` by the one-shot job with RC v03.9.0-rc1 (`6096f6b9`, not deployed): 72 months, 67 verified, 5 quality_failed (one backward step on the last Sunday of each October 2019-2023: the source clock is not fixed EST), originals 1.58 GiB. Clock resolved 2026-12-03 (A6 §10): the source is America/New_York until 2018-11 and UTC-5/UTC-4 on the EU schedule from 2018-12 (not fixed EST); the October step is an exact duplicate hour (marked, excluded from bars). Rule techi-histdata-clock/1 in RC v03.9.0-rc2 (`e60f6284`, not deployed or signed): 72/72 re-verified, 0 quarantined, 2023-02..07 incomplete (51-159 h outages per month).
+- **A6 Historical Data Infrastructure IMPLEMENTED** 2026-12-02 (in production since v03.9.0-rc3, 2026-12-04): dataset manifests and register, cost register, first v2 protocol draft, Research > Data, techi-bot capacity assessment (8 vCPU, 15.6 GB RAM, 27 GB free). No 2018-2023 data exist yet: operator export required (OD-34).
+- **A6 alternative tick acquisition** 2026-12-03 (in production since v03.9.0-rc3, 2026-12-04): MT5 exports returned no 2018-2023 ticks. Dukascopy BLOCKED (free endpoint 429; bulk route is paid AWS S3 Requester Pays; terms forbid automated download without consent). HistData AVAILABLE: XAUUSD 2018-01 downloaded and verified (3,326,569 bid/ask ticks, 0 duplicates; constant 0.35 USD markup, never a cost; fixed-EST clock unverified), 30,468 M1 bars derived, not registered. 2018-2023 estimate 1-3 GiB originals. OD-33 ea-scalping statement registered as operational-only baseline (commission unverified). Bulk 2018-01 → 2023-12 stored on techi-bot `/srv/techi/research-acquisition` by the one-shot job with RC v03.9.0-rc1 (`6096f6b9`, not deployed): 72 months, 67 verified, 5 quality_failed (one backward step on the last Sunday of each October 2019-2023: the source clock is not fixed EST), originals 1.58 GiB. Clock resolved 2026-12-03 (A6 §10): the source is America/New_York until 2018-11 and UTC-5/UTC-4 on the EU schedule from 2018-12 (not fixed EST); the October step is an exact duplicate hour (marked, excluded from bars). Rule techi-histdata-clock/1 in RC v03.9.0-rc2 (`e60f6284`, not deployed or signed): 72/72 re-verified, 0 quarantined, 2023-02..07 incomplete (51-159 h outages per month).
 - **v03.7.1-rc1 DEPLOYED** (2026-12-02 10:08 UTC, api `61d747b1`; host lifecycle service active; ea-scalping first DEMO login pending from the dashboard): dashboard account management
   per terminal, retry control, account-number redaction, narrow host lifecycle (restart, sealed one-time first login).
   Gateway `b455c49a` and schema 0021 unchanged. [RELEASE_STATUS §6l](RELEASE_STATUS.md).
 - **Development `5fd2f70`:** per-terminal account management through the existing MT5 account workflow (investor
-  passwords, per-terminal bind / connect / disconnect). Not deployed.
-- **v03.7.0-rc1 built and container-verified** (2026-12-02; NOT deployed):
+  passwords, per-terminal bind / connect / disconnect). In production since v03.7.1-rc1 (2026-12-02).
+- **v03.7.0-rc1 built and container-verified** (2026-12-02; deployed the same day, see above):
   - api `89686e32` (schema 0021) and gateway `38c2ee96` (D3 plus `/deals`);
   - read-only deal history;
   - the second-terminal package (prepared, not installed);
   - ADR-0022 (Proposed); decisions D-1..D-8 (OD-37; D-1 completed: a dedicated IC Markets Raw Spread DEMO account,
     not connected);
   - [RELEASE_STATUS §6j](RELEASE_STATUS.md).
-- **MT-5 on development** (2026-12-01; not deployed): one gateway configuration and one independent read-only monitor per
+- **MT-5** (2026-12-01; in production since v03.7.0-rc1, 2026-12-02): one gateway configuration and one independent read-only monitor per
   terminal (primary still from the market monitor), heartbeat and disconnection tracking, fail-closed identity (stale,
   mismatch, unavailable, REAL), permissions = global locks AND terminal, reconciliation and attribution by magic,
   opt-in snapshot recording (off), dashboard status. Verified against two isolated gateway apps. Production migration
@@ -411,7 +411,7 @@ All branches below equal `origin/*` after Stage 3. There are no tags.
 | Branch | Tip | Relation to production | Evidence |
 |---|---|---|---|
 | `techi/v0350-release` | 8cb2d5d | 52ebfc2 + one docs-only commit (only `docs/PROJECT_STATE.md` differs). **Deployed api = 52ebfc2; deployed gateway = f397d0b** (the parent of 52ebfc2; 2 commits below the branch tip 8cb2d5d) | `git diff --stat 52ebfc2 8cb2d5d`; `git log techi/v0351-release` |
-| `techi/v0351-release` | 1a21bd9 | v03.5.1 RC = 274f05c (Part A) + d06a66b (Part B) + docs, on 8cb2d5d. **Not built, not deployed** | doc 10 §2 |
+| `techi/v0351-release` | 1a21bd9 | v03.5.1 RC = 274f05c (Part A) + d06a66b (Part B) + docs, on 8cb2d5d. **Never built as v03.5.1**; both parts went to production inside v03.6.0-rc1 (2026-12-01), promotion off (reconciled 2026-12-30) | doc 10 §2 |
 | `techi/sf2a-release` | c1c201a | v03.4.x release line. c1c201a is the v03.4.11 release commit (the branch tip); its image `5d909d71` (schema 0013) is the current rollback reference | `git log -1 c1c201a` (subject "v03.4.11 release line"); `git log --first-parent techi/sf2a-release`; doc 10 §1 |
 | `techi/v0350` | 6dc8b59 | dev line of v03.5.0, with the engine. Carries 65f62c9 (risk rule), which is **not** in production | doc 10 §2 |
 | `techi/v0351-promotion` | 38a957e | dev line of v03.5.1, with the engine and `holdout_eval.py` | doc 10 §4 |
@@ -420,6 +420,9 @@ All branches below equal `origin/*` after Stage 3. There are no tags.
 | `techi/binance-3-4` | 81d12be | stale (migrations stop at 0010); the main checkout is on it, with 17 uncommitted items | doc 10 §2; Stage 1 |
 
 ## 4. v03.5.1 RC status: NOT built, NOT deployed
+
+> **Reconciled 2026-12-30:** history. This candidate was never built; its two parts are in production since v03.6.0-rc1
+> (2026-12-01, OD-10), with promotion switched off. The table shows the state of 2026-11-28.
 
 | Part | Commit | Content | State |
 |---|---|---|---|
@@ -495,7 +498,7 @@ OD-32; detail in restricted `work/a0-full-system-audit/07_…` §6).
 **Not working / inert:**
 - the EA bridge (inert) and EA portfolios (empty), so there is no operational AQ ↔ EA link (M-19);
 - crypto LLM PAPER (0 rows, M-31);
-- hold-out evaluation and promotion (no engine in the image; Part B not deployed, M-11);
+- hold-out evaluation and promotion (no engine in the image; Part B in production since v03.6.0-rc1 but switched off, M-11);
 - monitoring and alerting (M-20);
 - CI: no longer in this list (blocked from 2026-11-21; runs on GitHub Actions again since 2026-12-19, [record](evidence/release/CI_PERFORMANCE_2026_12_20.json); M-24).
 

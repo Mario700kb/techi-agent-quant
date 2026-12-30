@@ -1,4 +1,6 @@
-# Strategy Factory v03.5: research laboratory, IC Raw cost model, post-check helpers (local; not deployed)
+# Strategy Factory v03.5: research laboratory, IC Raw cost model, post-check helpers
+
+> Written before its release; in production since v03.6.0-rc1 (2026-12-01) at the latest (reconciled 2026-12-30).
 
 Branch `techi/v0350-research` (from `230b4b4`, the production v03.4.11 source). Nothing here makes a provider
 call, creates a production campaign, reads the hold-out or changes a recorded row. Locks unchanged. No migration.

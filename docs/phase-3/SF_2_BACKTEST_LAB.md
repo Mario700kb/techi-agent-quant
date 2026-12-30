@@ -226,7 +226,7 @@ again for v0.3 (same files, same results) once the operator approves.
 * **B2 (C-19):** `SF-XAU-M5-MOM-001.v0.3.1.yaml` (id `8a083990…`) = v0.3 with `gate_scenarios`
   [profile_base, profile_stress, flat_0.25] and C-19 resolved; nothing else differs (test).
 
-## Recording a backtest trial (operator decision 2026-11-24: prepared, local, not deployed)
+## Recording a backtest trial (operator decision 2026-11-24; the command is in production)
 
 `trial_v031_IC_001` (v0.3.1, ICMarketsSC-Demo, FAIL) is accepted as FAIL and must be recorded so that
 its 15 runs count towards N for every later trial of SF-XAU-M5-MOM-001. Host command (needs an image

@@ -1,4 +1,7 @@
-# Strategy Factory Phase B: AI strategy generator (local, v03.4 candidate; not deployed)
+# Strategy Factory Phase B: AI strategy generator
+
+> Written before its release (v03.4 candidate); all parts below are in production since v03.6.0-rc1 (2026-12-01) at the
+> latest (reconciled 2026-12-30).
 
 Operator decisions of 2026-11-24 (D-B1 to D-B4, D-C1, D-D1, D-D2, D-E1). Nothing here registers a
 version, runs a backtest, opens PAPER or reaches a broker. Real AI calls are possible only through
@@ -37,7 +40,7 @@ the host command with every gate open; development and tests use mocked answers.
 3. **`maq-api factory campaign-freeze --campaign NAME`** freezes the accepted candidates before any
    evaluation. No generation or addition is possible afterwards.
 
-## Research models (v03.4.9, local; not deployed, not part of v03.4.8)
+## Research models (v03.4.9, not part of v03.4.8)
 
 The generator's models, capabilities and prices come from one reviewed file shipped with the code,
 `packages/maq-api/src/maq_api/factory/research_models.yaml` (`techi-research-models/1`, validated by
@@ -123,7 +126,7 @@ Trials keep the `factory_trials` hash chain. A verified analysis reconstruction 
 digests; it is never a trial and never counts towards N. Future trials persist daily equity and
 drawdown, monthly net and the cost breakdown per run (`protocol.series`).
 
-## Phase C: dynamic registry, evidence inheritance, lifecycle (local; not deployed)
+## Phase C: dynamic registry, evidence inheritance, lifecycle
 
 ### Registration
 

@@ -1,6 +1,7 @@
 # Strategy Factory promotion pipeline (v03.5.1, local)
 
-Status: implemented locally on branch `techi/v0351-promotion` (from v03.5.0 `65f62c9`). Not deployed.
+Status: implemented locally on branch `techi/v0351-promotion` (from v03.5.0 `65f62c9`). In production
+since v03.6.0-rc1 (2026-12-01), switched off (`MAQ_API_ENABLE_PROMOTION` unset; reconciled 2026-12-30).
 Migration `0018_strategy_promotion`. Closes the five functional gaps recorded for production v03.5.0:
 no hold-out evaluation engine, no protected hold-out dataset integration, Qualified PAPER eligibility
 unreachable, no operator approvals, no controlled promotion service.

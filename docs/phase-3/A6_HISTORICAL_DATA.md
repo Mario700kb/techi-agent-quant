@@ -1,6 +1,6 @@
 # A6 Historical Data Infrastructure
 
-Status: 2026-12-03, development line `techi/development`, **not deployed** (RC v03.9.0-rc2 built; §9 acquisition; §10 clock rule `techi-histdata-clock/1`; 2018–2023 HistData store on techi-bot). A6 prepares trustworthy historical datasets
+Status: in production since v03.9.0-rc3 (2026-12-04; reconciled 2026-12-30); written 2026-12-03 ( §9 acquisition; §10 clock rule `techi-histdata-clock/1`; 2018–2023 HistData store on techi-bot). A6 prepares trustworthy historical datasets
 and realistic cost models for independent validation (A5, OD-18). Acquisition is separate from validation: nothing here
 backtests, validates, classifies on its own or runs a campaign. The protected hold-out is never opened.
 

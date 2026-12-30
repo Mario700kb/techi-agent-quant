@@ -103,7 +103,7 @@ M-30 and M-08; A2b closes M-07, M-20 and M-24).
 - **Disagreement inside A0:** Agents 1 and 8 leaned towards shipping approvals and sealing earlier. Doc 09 §8.3 lists
   option (a) "approvals + sealing only" or (b) fold into v03.5.2. The A0 Lead followed Agent 2's evidence (OD-10
   `impact`).
-- **Status:** the A0 recommendation was not approved. **Operator decision 2026-12-01 (OD-10):** the consolidated release uses the deployed RC8 functionality as the compatibility baseline and integrates the accepted development changes. The migration chain 0017a → 0018 → 0019 → 0020 is kept. The Part B schema may ship, but promotion, broker writes and autonomous execution stay disabled (`MAQ_API_ENABLE_PROMOTION` unset → approvals and promotion transitions answer 403). Not deployed (§6g).
+- **Status:** the A0 recommendation was not approved. **Operator decision 2026-12-01 (OD-10):** the consolidated release uses the deployed RC8 functionality as the compatibility baseline and integrates the accepted development changes. The migration chain 0017a → 0018 → 0019 → 0020 is kept. The Part B schema may ship, but promotion, broker writes and autonomous execution stay disabled (`MAQ_API_ENABLE_PROMOTION` unset → approvals and promotion transitions answer 403). Not deployed on that day; in production since v03.6.0-rc1 (2026-12-01, reconciled 2026-12-30).
 - **Related decision:** OD-12 (OPEN) asks whether the 0.25 % default should also apply to AI-signal PAPER, which sizes
   at up to 1 % today. Part A as built covers only EA experimental PAPER assignments (C-04).
 

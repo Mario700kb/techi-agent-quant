@@ -18,6 +18,9 @@
 
 ## 1. Baseline (2026-11-28)
 
+> The baseline of the day this roadmap was written, kept as history. The release in production is in the generated block
+> of [PROJECT_STATE](../PROJECT_STATE.md). The statuses in §2 were reconciled 2026-12-30 with production.
+
 **Production** (on-prem Hyper-V VM, Ubuntu 26.04.1) runs **v03.5.0**:
 
 | Component | Version |
@@ -62,24 +65,24 @@ Efforts are A0 engineering estimates (doc 16), not commitments.
 | Id | Phase | Status | Depends on | Key decisions | Effort | Class |
 |---|---|---|---|---|---|---|
 | A0 | Full System Audit | **COMPLETE (PASS with waivers, 2026-11-30)** | — | waiver of I-01/I-03/I-04 (granted 2026-11-30, [DECISIONS](../phase-3/DECISIONS.md#operator-decisions-2026-12-11)) | done | governance |
-| A1 | Pending Release Completion | STARTED (D3 candidate verified offline; A2 P0 gate pending) | A2 P0 track | OD-10, OD-12, OD-13, OD-25, OD-31, OD-30; Part B: OD-08, OD-09, OD-11, OD-32 | 2–3 d + approvals | mandatory |
+| A1 | Pending Release Completion | STARTED (partial): D3 in production on both gateways (2026-12-18, 2026-12-24), acceptance open (AQ #10) | A2 P0 track | OD-10, OD-12, OD-13, OD-25, OD-31, OD-30; Part B: OD-08, OD-09, OD-11, OD-32 | 2–3 d + approvals | mandatory |
 | A2 | Core Platform Stabilization | **STARTED (partial)**: P0 track partly done by A2a.1 | A0 | P0: OD-01..OD-07, OD-28; stabilization: OD-27, OD-29, OD-32, OD-35 | P0 1.5–2.5 d + operator 2–4 h; stabilization 4–6 d | mandatory |
-| A3 | Integrated Research Engine (Docker-first; was "Windows Research Lab") | NOT STARTED | A2 P0 track, B1 | OD-20 (decided), OD-09, OD-22 | ~8–12 d | capability |
-| A4 | Evidence Integration | NOT STARTED | A3 (bundle format), A2 stabilization track (role split) | — | 3–4 d | capability |
-| A5 | Strategy Factory & Learning Loop v2 | NOT STARTED | A4 | OD-16, OD-17, OD-18, OD-19, OD-09, OD-08 | ~10–15 d | capability |
-| A6 | Research Infrastructure & Historical Data | NOT STARTED | A2 P0 track (hold-out boundary) | OD-09, OD-33, OD-34, OD-06 | operator 1–2 h + 3–5 d | capability |
+| A3 | Integrated Research Engine (Docker-first; was "Windows Research Lab") | COMPLETE (CONDITIONAL PASS) 2026-12-01; research worker in production since 2026-12-04 | A2 P0 track, B1 | OD-20 (decided), OD-09, OD-22 | ~8–12 d | capability |
+| A4 | Evidence Integration | STARTED (partial): importer and storage in production since v03.6.0-rc1 / v03.6.1-rc1 (2026-12-01) | A3 (bundle format), A2 stabilization track (role split) | — | 3–4 d | capability |
+| A5 | Strategy Factory & Learning Loop v2 | STARTED (partial): in production since v03.8.0-rc2 (2026-12-02); validator not installed, paid agents closed | A4 | OD-16, OD-17, OD-18, OD-19, OD-09, OD-08 | ~10–15 d | capability |
+| A6 | Research Infrastructure & Historical Data | STARTED (partial): in production since v03.9.0-rc3 (2026-12-04); V 2022-2023 reserved | A2 P0 track (hold-out boundary) | OD-09, OD-33, OD-34, OD-06 | operator 1–2 h + 3–5 d | capability |
 | A7 | AI Trading & PAPER Improvement | **STARTED (partial)**: the OD-07 scorecard measures since 2026-12-27; its results are read-only in the dashboard since v03.39.0-rc1 (2026-12-28) | A2 P0 track | OD-06, OD-07, OD-12, OD-23, OD-24 | 0.5 d + 1 d + forward time | optional (counterfactual recommended) |
-| A8 | Dashboard & Operational Integration | STARTED (UI-1 integrated in development; deployment pending); global AI assistant (OD-58) installed 2026-12-28 with v03.40.0-rc1; Claude on the server with the operator's subscription (OD-59); AI Control Center (OD-60) installed 2026-12-28 with v03.41.0-rc1; first improvement cycle (OD-61): installed 2026-12-29 with v03.42.0-rc1; research intelligence, cycle 1 (OD-62): installed 2026-12-29 with v03.43.0-rc1; tool calls of the assistant and the feasibility map (OD-63): developed 2026-12-30, not installed; the map ran once 2026-12-30, a diagnosis | A2 stabilization track (health); A4 (UI-4 only) | OD-26 | UI-1 1–2 d; UI-2..4 ~6–9 d | UI-1 mandatory, rest optional |
+| A8 | Dashboard & Operational Integration | STARTED (partial): UI-1 deployed and accepted 2026-11-30, dashboard V3.1 in production since 2026-12-22; global AI assistant (OD-58) installed 2026-12-28 with v03.40.0-rc1; Claude on the server with the operator's subscription (OD-59); AI Control Center (OD-60) installed 2026-12-28 with v03.41.0-rc1; first improvement cycle (OD-61): installed 2026-12-29 with v03.42.0-rc1; research intelligence, cycle 1 (OD-62): installed 2026-12-29 with v03.43.0-rc1; tool calls of the assistant and the feasibility map (OD-63): developed 2026-12-30, not installed; the map ran once 2026-12-30, a diagnosis | A2 stabilization track (health); A4 (UI-4 only) | OD-26 | UI-1 1–2 d; UI-2..4 ~6–9 d | UI-1 mandatory, rest optional |
 | A9 | Final Integrated Acceptance | NOT STARTED | A1..A8, B1..B3 | operator acceptance | 2–3 d | governance |
 
 ### Program B: EA and research execution
 
 | Id | Phase | Status | Depends on | Key decisions | Effort | Class |
 |---|---|---|---|---|---|---|
-| B1 | R6.4.1 Safety Remediation | NOT STARTED | A0 | OD-14 | 0.5–1 d | mandatory before any R6.4 install |
+| B1 | R6.4.1 Safety Remediation | COMPLETE (CONDITIONAL PASS); no install on a terminal is approved | A0 | OD-14 | 0.5–1 d | mandatory before any R6.4 install |
 | B2 | Windows Acceptance W9–W13 | NOT STARTED | B1 | OD-14, OD-22 | operator ~1 d | capability |
-| B3 | R6.5 Research Integration | NOT STARTED | A6 (data), A3 (engine + manual Windows package) | OD-16, OD-17, OD-06, OD-15, OD-34 | 3–4 d | capability |
-| B4 | Strategy Campaigns | NOT STARTED | B3, A5 (LL-3..LL-5) | OD-16, OD-17, OD-19 + campaign/AI budget approval | 1–2 weeks elapsed | conditional |
+| B3 | R6.5 Research Integration | STARTED (partial): B3 hypotheses tested 2026-12-04, no qualified candidate | A6 (data), A3 (engine + manual Windows package) | OD-16, OD-17, OD-06, OD-15, OD-34 | 3–4 d | capability |
+| B4 | Strategy Campaigns | STARTED (partial): campaigns run in production since 2026-12-04, no qualified strategy | B3, A5 (LL-3..LL-5) | OD-16, OD-17, OD-19 + campaign/AI budget approval | 1–2 weeks elapsed | conditional |
 | B5 | Controlled DEMO Execution | **BLOCKED** | B2, A4, OD-22, explicit written operator approval | OD-22 | operator 5 d elapsed | conditional |
 | B6 | Integrated EA Lifecycle Management | NOT STARTED | A4, A8 (UI-4), B5 | OD-20 (B6 EA location still open) | 5–8 d | optional |
 

@@ -1156,8 +1156,8 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-41 | P1 | Daily-return units | — | **DECIDED 2026-12-04**: one session calendar `xau-session-17ny/1` (17:00 New York close, Monday-Friday) and compounded equity returns for factory and research; annualization sqrt(252) |
 | OD-42 | P1 | B3 wave 1 counting | OD-39 | **DECIDED 2026-12-04**: 6 selection trials (N_sel 19 -> 25) and 12 backtest executions (C2* gating + C3* stress; N_raw 271 -> 283) |
 | OD-43 | P1 | rc-0002 corrective rules (timeframe resolution, documented holiday closures, outcome semantics, recovery) | OD-39, OD-41 | **IMPLEMENTED 2026-12-04 in v03.9.3-rc2** under the operator's corrective brief; in force from its approved deployment |
-| OD-44 | P1 | Development learning eligibility (`techi-dev-lesson/1`) | OD-18, OD-39 | **IMPLEMENTED 2026-12-04 (development, not deployed)** under the operator brief "Development Learning Eligibility"; in force from an approved deployment |
-| OD-45 | P1 | Unified architecture C1: research campaigns drive the existing factory generator | OD-39, OD-40, OD-44 | **IMPLEMENTED 2026-12-04 on techi/development (C1), not deployed**; paid generation stays unreleased (`PAID_GENERATION_FROM_UI` False) until a separate operator decision |
+| OD-44 | P1 | Development learning eligibility (`techi-dev-lesson/1`) | OD-18, OD-39 | **IMPLEMENTED 2026-12-04**, in production since v03.9.4-rc1 (2026-12-04; reconciled 2026-12-30), under the operator brief "Development Learning Eligibility" |
+| OD-45 | P1 | Unified architecture C1: research campaigns drive the existing factory generator | OD-39, OD-40, OD-44 | **IMPLEMENTED 2026-12-04 (C1)**, in production since v03.9.4-rc1 (2026-12-04; reconciled 2026-12-30); paid generation for research campaigns released by the operator with v03.9.4-rc2 |
 | OD-46 | P1 | Feature freeze lifted for the next development wave | [freeze](../../AGENTS.md) | **DECIDED 2026-12-19**: steps 1 to 5 of [NEXT_ROADMAP_2026-12.md](../roadmap/NEXT_ROADMAP_2026-12.md) only (MT-1/CH-1, MD-1, MT-2, CH-2, MT-3); development, isolated tests, review and release preparation; no production deployment |
 | OD-47 | P1 | Two MT5 terminals only | OD-37, OD-46 | **DECIDED 2026-12-19**: *****361 (Standard) serves Intraday PAPER, *****870 (Raw Spread) serves Scalping Experimental PAPER; each engine uses its own terminal's quotes, specifications, spreads and costs; independent portfolios; no failover between terminals; a third terminal, more RAM and another account are rejected; a new versioned Scalping protocol for *****870; the source of a running experiment never changes silently; Gold Bot stays assigned to *****870 with its own execution authority. See [ADR-0023](../adr/0023-two-terminals-two-engines.md) |
 | OD-48 | P1 | Risk-based change classes A/B/C (P0) | AQ #15, OD-46 | **DECIDED 2026-12-21** (operator decision, P0): A UI and presentation, B research / analytics / internal API, C trading / risk / execution / database / authentication / locks / gateways / migrations; class C procedures, the locks, the hold-out and independent review of critical changes are unchanged; [details](#od-48) |
@@ -2158,6 +2158,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 
 ### OD-45 · [P1] Unified architecture consolidation, phase C1 (2026-12-04)
 
+- **Reconciled 2026-12-30:** in production since v03.9.4-rc1 (2026-12-04); paid generation for research campaigns since
+  v03.9.4-rc2. The status below is that of the day it was written.
 - **Status: IMPLEMENTED on `techi/development`, not deployed** (operator brief "Unified Architecture Consolidation";
   architecture decisions of the operator). Paid generation stays unreleased: `factory.research_lab.PAID_GENERATION_FROM_UI`
   is still False, so no AI request is answered in production until the operator decides to release it.
@@ -2624,7 +2626,8 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
     max 40 runs per day, 4 agents.
   - No broker permission changes, and no paid research is activated.
 - **D-6 H8 EX5 allow-list: APPLIED LOCALLY.** Commit `76183ba` applies the reviewed patch `57d6cc36…42df` unchanged:
-  `research_executor` only, the exact EX5 `2c7971f8…e191`. Targeted checks: 329 passed. Not pushed, not deployed:
+  `research_executor` only, the exact EX5 `2c7971f8…e191`. Targeted checks: 329 passed. Not pushed, not deployed on that day (in production
+  since v03.13.4-rc1, 2026-12-11; reconciled 2026-12-30):
   production changes only with a reviewed API image and a separate approval.
 
 ## Operator decisions 2026-12-11 (evening): operational baseline
