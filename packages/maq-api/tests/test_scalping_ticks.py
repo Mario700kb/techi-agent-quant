@@ -174,6 +174,15 @@ def test_a_level_touched_for_one_tick_between_two_polls_is_seen(rig: TickRig) ->
     assert row.exit_price == pytest.approx(p.take_profit - CONFIG.slippage_per_side)  # the level, never better
 
 
+def test_a_long_silence_is_recorded_and_decides_nothing(rig: TickRig) -> None:
+    rig.begin()
+    rig.open()
+    for wait in (0.2, 7.5, 0.2, 3.0):
+        rig.send(1000, wait)
+    row = last(rig)
+    assert row.status == "open" and row.details["longest_quiet_s"] == pytest.approx(7.5, abs=0.11) and "taints" not in row.details
+
+
 def test_the_first_level_reached_decides_also_inside_one_message(rig: TickRig) -> None:
     """Stop first, then target, both waiting for the same pass: the loss is booked. The other way round the target is."""
     for name, order, reason in (("down", (-1, 1), "stop_loss"), ("up", (1, -1), "take_profit")):
@@ -651,6 +660,22 @@ def test_the_meter_stores_aggregates_of_a_finished_hour_without_a_price(rig: Tic
     tick_feed.store(rig.ctx, feed, done, at)
     row = rig.rows(Fusion2Event)[-1]
     assert row.entity_id == "ticks:ea-scalping:20310305T10" and row.details["source"] == SOURCE and "1000" not in str(row.details)
+
+
+def test_a_busy_hour_is_sampled_evenly_not_from_its_beginning(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tick_feed, "MAX_SAMPLES", 2000)
+    feed = TickFeed(EA_SCALPING, "XAUUSD")
+    for first in range(1, 8001, 1000):  # the last quarter arrives 5 s late
+        added = [StreamTick("s", n, n, 1.0, 1.1, n, n + (5000 if n > 6000 else 50)) for n in range(first, first + 1000)]
+        feed.ticks(added)
+        feed.meter.evaluated(feed.after(first - 1), datetime.fromtimestamp((first + 1000) / 1000, UTC))
+    record = feed.meter.record()
+    ages = record["broker_to_api_ms"]
+    assert record["ticks"] == 8000 and ages["n"] == record["gateway_to_decision_ms"]["n"] == 2000
+    assert (ages["p50"], ages["p95"], ages["min"]) == (50.0, 5000.0, 50.0)
+    late = sum(x > 1000 for x in feed.meter.age_ms)
+    assert 400 < late < 600  # a quarter of 2000, five standard deviations around it
+    assert sum(q["n"] for q in record["spread_bps_by_session"].values()) == 2000
 
 
 def test_the_feed_keeps_its_order_and_its_bound() -> None:

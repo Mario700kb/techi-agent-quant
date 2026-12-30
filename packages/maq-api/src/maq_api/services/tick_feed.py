@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import threading
 import time
 from collections import Counter, defaultdict, deque
@@ -30,7 +31,7 @@ LATE_SECONDS: Final = 10.0  # from the broker's time to here: older is no price 
 SOURCE_SECONDS: Final = 2.0  # since the gateway's last good read of the terminal
 EVENT: Final = "tick_hour"
 SCHEMA: Final = "techi-tick-hour/2"  # /2 (2026-12-21): open seconds follow the broker's own hours (market_open), 16:00 to 17:00 New York included
-MAX_SAMPLES: Final = 60_000  # per hour and measure
+MAX_SAMPLES: Final = 60_000  # per hour and measure; of a busier hour an even random part, never only its beginning
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +200,28 @@ def quantiles(values: list[float], digits: int = 1) -> dict[str, float | int | N
     return {"n": len(ordered), "p50": at(0.5), "p95": at(0.95), "p99": at(0.99), "max": round(ordered[-1], digits) if ordered else None}
 
 
+class Sample:
+    """At most ``MAX_SAMPLES`` of the values of an hour, every one with the same chance (reservoir)."""
+
+    def __init__(self) -> None:
+        self.seen = 0
+
+    def place(self) -> int | None:
+        """Where the next value goes: the end of the list (its length), the place of an earlier one, or nowhere."""
+        self.seen += 1
+        if self.seen <= MAX_SAMPLES:
+            return self.seen - 1
+        at = random.randrange(self.seen)  # noqa: S311 (a sample, no secret)
+        return at if at < MAX_SAMPLES else None
+
+
+def put(values: list[Any], at: int, value: Any) -> None:
+    if at == len(values):
+        values.append(value)
+    else:
+        values[at] = value
+
+
 class TickMeter:
     """One UTC hour in memory. Aggregates only."""
 
@@ -215,7 +238,8 @@ class TickMeter:
         self.decided_ms: list[float] = []  # gateway's read -> evaluated here
         self.transport_ms: list[float] = []  # gateway's read -> arrived here
         self.age_ms: list[float] = []  # broker's time -> arrived here
-        self.spreads: dict[str, list[float]] = defaultdict(list)
+        self.quotes: list[tuple[str, float]] = []  # session, spread in bp
+        self._arrived, self._judged = Sample(), Sample()
         self.outages: list[float] = []
         self.loop_ms: list[float] = []  # how much later than asked the event loop came back, once a second
         self.interval: dict[str, Any] = {}
@@ -225,18 +249,19 @@ class TickMeter:
     def ticks(self, ticks: list[FeedTick]) -> None:
         for t in ticks:
             self.count += 1
-            if len(self.age_ms) < MAX_SAMPLES:
-                self.age_ms.append(t.age * 1000)
-                self.transport_ms.append((t.observed - t.collected).total_seconds() * 1000)
-                self.spreads[session_of(t.at)].append((t.ask - t.bid) / ((t.ask + t.bid) / 2) * 10_000)
+            if (at := self._arrived.place()) is not None:
+                put(self.age_ms, at, t.age * 1000)
+                put(self.transport_ms, at, (t.observed - t.collected).total_seconds() * 1000)
+                put(self.quotes, at, (session_of(t.at), (t.ask - t.bid) / ((t.ask + t.bid) / 2) * 10_000))
         hello = self.feed.greeting
         if hello is not None and ticks:
             self.accounts.add((hello.server, hello.login_masked))
 
     def evaluated(self, ticks: list[FeedTick], now: datetime) -> None:
         """The moment the engine had judged these ticks (or would have: the measurement needs no running experiment)."""
-        room = MAX_SAMPLES - len(self.decided_ms)
-        self.decided_ms += [(now - t.collected).total_seconds() * 1000 for t in ticks[:max(room, 0)]]
+        for t in ticks:
+            if (at := self._judged.place()) is not None:
+                put(self.decided_ms, at, (now - t.collected).total_seconds() * 1000)
 
     def heartbeat(self, facts: dict[str, Any]) -> None:
         self.interval, self.read = facts.get("interval_ms") or {}, facts.get("read_ms") or {}
@@ -259,11 +284,14 @@ class TickMeter:
         self.alive += self.feed.problem() is None
 
     def record(self) -> dict[str, Any]:
-        return {"schema": SCHEMA, "ticks": self.count, "open_seconds": self.seconds, "closed_seconds": self.closed, "alive_seconds": self.alive,
+        spreads: dict[str, list[float]] = defaultdict(list)
+        for session, bps in list(self.quotes):
+            spreads[session].append(bps)
+        return {"schema": SCHEMA, "sample": "even", "ticks": self.count, "open_seconds": self.seconds, "closed_seconds": self.closed, "alive_seconds": self.alive,
                 "losses": self.lost, "reconnections": len(self.outages), "longest_outage_s": round(max(self.outages), 2) if self.outages else None,
                 "gateway_to_decision_ms": quantiles(self.decided_ms), "gateway_to_api_ms": quantiles(self.transport_ms),
-                "broker_to_api_ms": quantiles(self.age_ms), "collection_interval_ms": dict(self.interval), "terminal_read_ms": dict(self.read),
-                "event_loop_late_ms": quantiles(self.loop_ms), "audit": dict(self.audit), "spread_bps_by_session": {k: quantiles(v, 4) for k, v in sorted(self.spreads.items())}}  # fmt: skip
+                "broker_to_api_ms": {**quantiles(self.age_ms), "min": round(min(self.age_ms), 1) if self.age_ms else None}, "collection_interval_ms": dict(self.interval), "terminal_read_ms": dict(self.read),
+                "event_loop_late_ms": quantiles(self.loop_ms), "audit": dict(self.audit), "spread_bps_by_session": {k: quantiles(v, 4) for k, v in sorted(spreads.items())}}  # fmt: skip
 
     def turn(self, now: datetime) -> tuple[datetime, dict[str, Any], set[tuple[str, str]]] | None:
         """The finished hour, once, when the hour has changed."""

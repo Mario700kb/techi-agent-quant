@@ -438,6 +438,7 @@ def observe_ticks(db: Session, row: ScalpAccount, p: ScalpPosition, ticks: Seque
     mark = dict(facts.get("tick") or {})
     taints, gap_open, applied = list(facts.get("taints") or []), bool(facts.get("gap_open")), 0
     best, worst, last, gap = p.best_price, p.worst_price, None, p.max_gap_seconds
+    quiet = float(facts.get("longest_quiet_s") or 0.0)
     expires, opened, previous = _aware(p.expires_at), _aware(p.opened_at or p.expires_at), _aware(p.last_observed_at or p.expires_at)
 
     def note(name: str) -> None:
@@ -452,6 +453,8 @@ def observe_ticks(db: Session, row: ScalpAccount, p: ScalpPosition, ticks: Seque
             gap_open = True
             gap = max(gap, (t.at - previous).total_seconds())
             note("unobserved_gap")
+        else:  # a silent stream is no gap for the rules; it is recorded, because a source that lost its data looks the same
+            quiet = max(quiet, (t.at - previous).total_seconds())
         if t.at < previous:
             note("quote_clock_changed")
         late = t.age > LATE_TICK_SECONDS
@@ -474,7 +477,7 @@ def observe_ticks(db: Session, row: ScalpAccount, p: ScalpPosition, ticks: Seque
             gap_open = False  # answered: the position is still between its levels
     if last is None:
         return None
-    p.details = {**facts, "tick": mark, "gap_open": gap_open, **({"taints": taints} if taints else {})}
+    p.details = {**facts, "tick": mark, "gap_open": gap_open, "longest_quiet_s": round(quiet, 1), **({"taints": taints} if taints else {})}
     p.best_price, p.worst_price, p.max_gap_seconds, p.observations = best, worst, gap, p.observations + applied
     p.last_bid, p.last_ask, p.last_observed_at = last.bid, last.ask, last.at
     db.flush()

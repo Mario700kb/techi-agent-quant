@@ -152,6 +152,23 @@ def test_every_loss_of_a_session_is_counted(ctx: Any) -> None:
     assert ask(ctx, reads.scalping_trades, reads.TradesArgs(outcome="won"))["total"] == 1
 
 
+def test_a_fill_at_a_quote_from_before_the_decision_is_counted(ctx: Any) -> None:
+    with ctx.database.session() as db:
+        e = activate(db, at=NOON - timedelta(days=2)).experiment_id
+        for n, (side, after, moved) in enumerate((("BUY", 1, 0.3), ("BUY", -2, 0.0), ("SELL", 2, -0.1), ("SELL", 3, 0.2))):  # whole seconds: SQLite keeps no more
+            close(db, e, n, side=side, at=NOON + timedelta(seconds=n))
+            db.flush()
+            p = db.get(ScalpPosition, f"pos-{n}")
+            p.entry_quote_time = p.reserved_at + timedelta(seconds=after)
+            p.entry_bid, p.entry_ask = p.signal_bid + moved, p.signal_ask + moved
+        close(db, e, 9, evidence="inconclusive")
+    body = ask(ctx, reads.scalping_period, reads.PeriodArgs())
+    first, second = sorted(body["entry_fills"], key=lambda r: -r["fills"])
+    assert (first["evidence"], second["evidence"], second["fills"]) == ("reliable", "inconclusive", 1)
+    assert (first["fills"], first["quote_before_decision"], first["earliest_quote_s"], first["quote_after_decision_s_avg"]) == (4, 1, -2.0, 1.0)
+    assert first["moved_against"] == pytest.approx(10 * (0.3 + 0.0 + 0.1 - 0.2), abs=0.01)  # a SELL pays when the price falls before the fill
+
+
 def test_protocols_experiments_and_evidence_classes_are_never_pooled(ctx: Any) -> None:
     with ctx.database.session() as db:
         first = activate(db, at=NOON - timedelta(hours=9), protocol_sha256=protocol.PROTOCOL_V5_SHA256).experiment_id

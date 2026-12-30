@@ -253,6 +253,24 @@ def groups(db: Session, period: Sequence[Span], known: Mapping[str, Experiment],
     return sorted(out, key=lambda g: (-g.session.toordinal(), g.experiment_id, g.evidence, g.strategy, g.side, g.reason))
 
 
+def fills(db: Session, period: Sequence[Span], known: Mapping[str, Experiment], *, version: int | None = None, strategy: str | None = None,
+          side: str | None = None) -> list[dict[str, Any]]:  # fmt: skip
+    """How the virtual entries were filled, by experiment and evidence. A fill needs a quote newer than the signal's, not newer than the decision, and no
+    order time is modelled: ``quote_before_decision`` counts the fills an order would hardly have had
+    (broker's clock against the server's: the count moves with their difference). ``moved_against``: money between the
+    signal's side of the quote and the entry's, more is worse; the modelled slippage is not in it."""
+    p = ScalpPosition
+    late = extract("epoch", p.entry_quote_time) - extract("epoch", p.reserved_at)
+    moved = case((p.side == "BUY", p.entry_ask - p.signal_ask), else_=p.signal_bid - p.entry_bid) * p.money_per_price
+    evidence = func.coalesce(p.evidence, "inconclusive")
+    found = db.execute(select(p.experiment_id, evidence, func.count(), func.count().filter(p.entry_quote_time < p.reserved_at), func.min(late), func.avg(late), func.sum(moved),
+                              func.avg(moved / p.risk_money)).where(*_where(period, _wanted(known, version), strategy, side), p.entry_quote_time.is_not(None))
+                       .group_by(p.experiment_id, evidence).order_by(p.experiment_id, evidence))  # fmt: skip
+    return [{**named(known, str(eid)), "evidence": str(kind), "fills": int(n), "quote_before_decision": int(before), "earliest_quote_s": number(first, 3),
+             "quote_after_decision_s_avg": number(mean, 3), "moved_against": number(money), "moved_against_r_avg": number(r, 4)}
+            for eid, kind, n, before, first, mean, money, r in found]  # fmt: skip
+
+
 def coverage(db: Session, period: Sequence[Span], included: Iterable[Group]) -> dict[str, Any]:
     """What the figures cover, so that a missing session is never read as a session without trades."""
     p, inside = ScalpPosition, list(included)

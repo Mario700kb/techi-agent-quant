@@ -219,7 +219,7 @@ def _part(out: dict[str, Any], name: str, read: Callable[[], Any], db: Session |
 
 # ---------------------------------------------------------------- 1. Scalping now
 def _delays(value: Any) -> Any:
-    return {k: value.get(k) for k in ("n", "p50", "p95", "p99", "max")} if isinstance(value, Mapping) else None
+    return {k: value.get(k) for k in ("n", "min", "p50", "p95", "p99", "max") if k in value} if isinstance(value, Mapping) else None
 
 
 def _ticks(ctx: Any, now: datetime) -> dict[str, Any]:
@@ -313,7 +313,11 @@ def _scalping_period(db: Session, period: Sequence[sp.Span], args: PeriodArgs) -
         "by_exit": table(("exit_reason",), lambda g: (g.reason,)), "by_session": table(("session",), lambda g: (g.session.isoformat(),)),
         "rows": [{"session": g.session.isoformat(), **sp.named(known, g.experiment_id), "evidence": g.evidence, "strategy": g.strategy, "side": g.side,
                   "exit_reason": g.reason, **g.sums.view()} for g in found],
-        "note": f"{APART} Every closed position of the period is counted. {R_NOTE}. Costs: {COST_NOTE}.",
+        "entry_fills": sp.fills(db, period, known, version=args.protocol, strategy=args.strategy, side=args.side),
+        "note": f"{APART} Every closed position of the period is counted. {R_NOTE}. Costs: {COST_NOTE}. entry_fills: the protocols model no order "
+                "time, so a fill at a quote from before the decision (quote_before_decision) is one a real order would hardly have had. The quote "
+                "carries the broker's clock and the decision the server's: a difference of the clocks moves this count, so read it with "
+                "quote_after_decision_s_avg and never as exact. moved_against is what the price moved between signal and fill, more is worse.",
     }  # fmt: skip
 
 

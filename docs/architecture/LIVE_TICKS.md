@@ -1,6 +1,10 @@
 # Live ticks of the scalping terminal (MT-4)
 
-**State 2026-12-20:** developed and tested with simulated terminals. Deployed on 2026-12-20 (v03.28.0-rc1 and the gateway of `ea-scalping`): the ticks are read and measured. Scalping protocol 3 is not offered and was never activated.
+**State 2026-12-30:** in production since v03.28.0-rc1 (2026-12-20). The ticks of *****870 are read, judged and measured (`tick_hour`); an activation offers
+protocol 6 (OD-52), which keeps the tick rules described here. This page was written for protocol 3.
+
+**Changed after v03.44.0 (OD-64, not installed yet):** the delays and spreads of an hour come from an even random sample of up to 60 000 ticks, not from its first 60 000; such an hour carries `"sample": "even"`. The limits of the
+activation gate are unchanged, but a busier hour can be judged differently from before, and for seven days hours of both kinds are counted together. A running experiment does not read them.
 
 Every tick of *****870 reaches the scalping engine in order and once. Intraday stays on *****361 with its polled quotes: nothing listens to that
 terminal's ticks, and its collector sleeps.
