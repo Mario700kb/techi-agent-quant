@@ -81,33 +81,36 @@ Twelve robots were read. **None shows a proven advantage**; almost all are one i
 | Baseline | the same London hour and minute on at least 30 days without an event in that minute |
 | Cost | the recorded profile of our account (`cp-0004`), about 2.8 to 3.7 bp at the prices of those years |
 | Units | 2 horizons x 2 windows = **4 counted units**, one run, continuation and reversal judged together |
-| GO | the lower bound after cost is above zero in both windows for one horizon and one direction, and three checks agree: an entry 3 seconds after the decision, the move without any control, and the same trade at the source's own bid and ask |
-| NO-GO | every upper bound is below the cost |
+| GO | the lower bound after cost is above zero in both windows for one horizon and one direction, and three checks agree: an entry 3 seconds after the decision, the move without any control, and the same bound with every unusual width of the source's quotes taken from the trade |
+| NO-GO | every upper bound is below the cost, also with that unusual width given to the trade |
 | Otherwise | INCONCLUSIVE, no variant and no second run |
 
 **Power, with assumed volatility.** The smallest edge after cost that ends in a GO four times out of five is about 0.9 to 1.5 bp at 1 minute and 2.0 to 3.7 bp at 5 minutes. If 2020 and 2021 behaved like weeks of crisis, the 5-minute unit can end INCONCLUSIVE even without any effect.
 
 **What is expected:** a NO-GO is more likely than not. The published effects are smaller than our cost.
 
-* **NO-GO:** size, speed and number of ticks are closed as entries at the cost they were judged with, and no ProScalping engine is built. In 2024-2025 the same dollars were only about 2.1 bp; the result therefore shows the upper bound of the edge before cost too.
-* **GO:** one written hypothesis, no strategy. Another feed never proves our fill; a collection of broker ticks needs its own decision (OD-07).
+* **NO-GO:** measured is this one event (15 seconds, largest 0.5 %, busiest 10 %, held for 1 and 5 minutes). By rule, not by proof, size, speed and number of ticks are then closed as entries at the cost they were judged with, and no ProScalping engine is built. In
+  2024-2025 the same dollars were only about 2.1 bp; the result says for each unit whether the upper bound of the edge lies above that.
+* **GO:** one written hypothesis, no strategy. Another feed never proves our fill, and wrong prices on both sides for more than three seconds would look the same; a collection of broker ticks needs its own decision (OD-07).
 
-**Synthetic test**, 20 whole worlds a case with the script's own verdict, repeated after the review:
+**Wide quotes.** When one side of the source's quote is wide for some seconds, the middle moves by exactly half of the extra spread and comes back. Nobody can trade that move. A GO must hold with the whole extra spread taken away, a NO-GO with the whole extra spread
+added; what depends on it is INCONCLUSIVE.
+
+**Synthetic test**, 20 whole worlds a case with the script's own verdict, repeated after the second review:
 
 | World | Verdict |
 |---|---|
-| Nothing; a quarter of the cost; only wilder prices after a burst; only the hour of the day | NO-GO 20 of 20, each |
+| Nothing; a quarter of the cost; only wilder prices after a burst; only the hour of the day; both sides of the quote wider after a burst | NO-GO 20 of 20, each |
 | A lasting trend | NO-GO 19, INCONCLUSIVE 1 |
 | Twice the cost, going on and turning back | GO 20 of 20, each |
 | Exactly the cost | INCONCLUSIVE 20 of 20 |
-| An effect that is gone after three seconds | INCONCLUSIVE 20 of 20, no GO |
-| One side of the source's quote is wide for 45 seconds (judged from 400 events on, because its bursts are fewer) | INCONCLUSIVE 20 of 20, no GO |
+| An effect that is gone after three seconds | INCONCLUSIVE 20 of 20 |
+| One side of the source's quote wide for some seconds: alone, with a real return just below the cost, with a real continuation of twice the cost | INCONCLUSIVE 20 of 20, each (judged from 400 events on, because their bursts are fewer) |
 
-**Independent validation.** A second reader rebuilt the study from the text of the plan and tried to make it wrong. No look-ahead and no index error were found. One defect would have blocked the run: when only one side of the source's quote is wide for some seconds, the middle moves and
-comes back, and the study called that a GO. The check at the source's own bid and ask was added for it. Also corrected: the control now leaves out the whole minute of an event, the texts name the cost they were judged with, and the tests now catch all 17 wrong versions of the script
-that were tried (5 passed before).
+**Independent validation, twice.** The first reader rebuilt the study from the text of the plan; no look-ahead and no index error were found. One-sided quotes alone gave a false GO, and a check at the source's own quotes was added. The second reader showed that this check was not enough: with a real
+move just below our cost the same quotes still gave a GO, and they could hide a real continuation behind a NO-GO. Both cases are now tests, and the rule above replaced the check. Twenty-three wrong versions of the script were tried: the tests caught 21, one more check was added for the other two (the error of the control in the interval, one figure of the diagnosis), and now all are caught. An earlier seal (`4aa9400e…`) was never run and is void.
 
-**The plan is sealed:** [PLAN.json](../evidence/tick-burst/PLAN.json), sha256 `4aa9400e950df1ae172e84f646bc48ca26cf07c939b07c30298b01965490342a`. It binds the rules, the code, the 36 files, the costs and these counts. The prices after an event were not looked at.
+**The plan is sealed:** [PLAN.json](../evidence/tick-burst/PLAN.json), sha256 `366d658d4e5b41abab0291eaef73f8b40b9fa4bc29971cd04b654d942be08bca`. It binds the rules, the code, the 36 files, the costs and these counts. The prices after an event were not looked at.
 
 | Window | Horizon | Events | With a price | With a control |
 |---|---|---:|---:|---:|
@@ -116,7 +119,10 @@ that were tried (5 passed before).
 | 2020-01 to 2021-11 | 1 minute | 5 358 | 5 358 | 5 358 |
 | 2020-01 to 2021-11 | 5 minutes | 3 681 | 3 679 | 3 679 |
 
-These are more events than the power above assumes. The run needs the operator's approval of the exact plan sha256. It starts once; after a result there is no variant and no second run.
+The power above assumed 1 100 to 1 750 events a window; there are more. The rule for wide quotes asks a GO for a little more than that power says; how much was not estimated. The source's spread just before a decision is nearly the same
+at the events as at other times: 2.21 against 2.06 bp in the first window, 2.37 against 2.37 bp in the second.
+
+The run needs the operator's approval of the exact plan sha256. It starts once; after a result there is no variant and no second run.
 
 ## 6. Execution: what PAPER can and cannot say
 
