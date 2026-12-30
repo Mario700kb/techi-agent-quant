@@ -1,5 +1,5 @@
 """LAB: one session of time-ordered market events, a signal that sees only what had arrived, and an execution that does not trust it
-(``techi-event-replay/1``). Pure and deterministic; no file, no database, no network; it prints nothing and no job kind calls it.
+(``techi-event-replay/2``). Pure and deterministic; no file, no database, no network; it prints nothing and no job kind calls it.
 
 Why it exists beside the others: ``engine`` and ``scalp_replay`` know bars only, ``tick_replay`` knows resting stop orders on one price
 stream (and its bytes are bound to the R013-EV protocol), ``scalping.tick_engine`` is the live engine on its ledger. None has two markets,
@@ -18,7 +18,8 @@ arrival times or displayed sizes. The bar rules are ``engine.level_exit`` and ``
 * After a hole (``max_gap``; bars: a missing one) a target is ``gap_unresolved``: nobody saw whether the stop came first. A quiet and a lost
   feed look the same here, so both are holes.
 * ``evidence`` is ``reliable`` or ``inconclusive``; never add them up as a performance. ``worst_r`` counts each win nobody can prove as a full loss.
-* Costs name their venue and basis: a spread out of quotes is ``measured``, one of a ``SpreadModel`` ``modelled``; slippage is always modelled. One run
+* Costs name their venue and basis: a spread out of the venue's OWN quotes is ``measured``, one of a ``SpreadModel`` ``modelled``. Quotes of another feed
+  (``quotes_of="third_party"``, HistData) are never a cost: their middle is priced with our own ``SpreadModel``, so the spread is ``modelled``; slippage is always modelled. One run
   trades ONE venue: costs of GC and of XAUUSD never meet in a sum. R = net / planned loss (stop + slippage + commission), as ``scalping.risk``.
 * One session a run, so no swap, weekend or change of contract. Drawdown is marked on every price; inside a bar at its worst price.
 
@@ -35,7 +36,7 @@ import json
 import math
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Final, Literal
@@ -48,7 +49,7 @@ from maq_risk.sizing import floor_to_step
 
 from . import engine
 
-FORMAT: Final = "techi-event-replay/1"
+FORMAT: Final = "techi-event-replay/2"  # /2 (2026-12-30): a run by quotes says whose they are; those of a third party are no cost
 Venue = Literal["GC", "XAUUSD"]
 Side = Literal["buy", "sell"]
 Basis = Literal["measured", "modelled"]
@@ -118,7 +119,8 @@ class Config:
     max_spread: float = math.inf
     max_quote_age: timedelta = timedelta(seconds=5)
     max_gap: timedelta = timedelta(seconds=10)
-    spread_model: engine.SpreadModel | None = None  # bars only
+    spread_model: engine.SpreadModel | None = None  # bars, and quotes of a third party
+    quotes_of: Literal["venue", "third_party"] | None = None  # whose quotes price the orders; no default, a run by quotes must say it
     commission_basis: Basis = "modelled"
 
     def __post_init__(self) -> None:
@@ -171,7 +173,7 @@ class _Run:
     def __init__(self, cfg: Config, account: Account, signal: Signal, bars: bool, last: datetime) -> None:
         self.cfg, self.account, self.signal, self.bars, self.last = cfg, account, signal, bars, last
         self.unit = cfg.contract.value_per_price
-        self.basis: Basis = "modelled" if bars else "measured"
+        self.basis: Basis = "modelled" if cfg.spread_model is not None else "measured"
         self.heap: list[tuple[datetime, int, int, str, Any]] = []
         self.pushed = 0
         self.open: list[_Position] = []
@@ -397,11 +399,27 @@ def _checked(events: Sequence[Event], cfg: Config, source: str, authorization_re
     by_bars = cfg.venue == "XAUUSD" and bool(bars)
     if by_bars and (own or cfg.spread_model is None):
         raise ValueError("XAUUSD is priced by its quotes, or by bars with a spread model; never by both")
-    if not by_bars and (not own or cfg.spread_model is not None):
-        raise ValueError(f"no price of {cfg.venue}, or a spread model beside its measured quotes")
+    if by_bars and cfg.quotes_of is not None:
+        raise ValueError("bars price this run: it has no quotes of anybody")
+    if not by_bars and (not own or cfg.quotes_of is None):
+        raise ValueError(f"no price of {cfg.venue}, or nobody said whose quotes these are")
+    if not by_bars and (cfg.quotes_of == "third_party") != (cfg.spread_model is not None):
+        raise ValueError("quotes of a third party need our own spread model, and the venue's own measured quotes take none")
+    if cfg.quotes_of == "third_party" and cfg.venue != "XAUUSD":
+        raise ValueError("a spread model exists for XAUUSD only")
     if len({q.contract for q in own}) > 1:
         raise ValueError("two contracts in one run: the step between them is no price move")
     return by_bars, max([b.end for b in bars] if by_bars else [q.at for q in own]), session_date(first).isoformat()
+
+
+def _priced(q: Quote, cfg: Config) -> Quote:
+    """The quote an order meets. Of a third party only the middle counts, with our own spread around it and without its displayed size.
+    The signal still sees the quote as it came."""
+    if cfg.quotes_of != "third_party" or not 0 < q.bid <= q.ask < math.inf:  # a broken quote stays broken: ``on_quote`` refuses it
+        return q
+    assert cfg.spread_model is not None
+    middle, half = (q.bid + q.ask) / 2, cfg.spread_model.at(q.at)[0] / 2
+    return replace(q, bid=middle - half, ask=middle + half, bid_size=None, ask_size=None)
 
 
 def replay(events: Iterable[Event], signal: Signal, cfg: Config, account: Account, *, source: str = "synthetic",
@@ -422,7 +440,7 @@ def replay(events: Iterable[Event], signal: Signal, cfg: Config, account: Accoun
         run.count["received_before_event"] += e.received < e.at
         run.push(max(e.at, e.received) + cfg.delivery[venue], _SEEN, "seen", e)
         if isinstance(e, Quote) and venue == cfg.venue:
-            run.push(e.at, _PRICE, "quote", e)
+            run.push(e.at, _PRICE, "quote", _priced(e, cfg))
     run.run()
     body = {"format": FORMAT, "identity": identity(), "config": cfg.view(), "session": session, "begin": begin, "events": len(found), "priced_by": "bars" if by_bars else "quotes",
             "counts": dict(sorted((k, n) for k, n in run.count.items() if n)), "refused": run.refused, "trades": run.rows,

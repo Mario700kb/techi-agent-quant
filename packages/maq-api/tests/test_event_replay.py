@@ -41,7 +41,8 @@ def model(spread: float = 0.2) -> engine.SpreadModel:
 
 def config(**kw: Any) -> Config:
     base: dict[str, Any] = {"venue": "XAUUSD", "contract": XAU, "slippage": 0.0, "commission_per_lot": 0.0, "delivery": {"GC": ZERO, "XAUUSD": ZERO},
-                            "decide": ZERO, "order": ZERO, "risk": 0.01, "max_open_risk": 0.05}  # fmt: skip
+                            "decide": ZERO, "order": ZERO, "risk": 0.01, "max_open_risk": 0.05,
+                            "quotes_of": None if "spread_model" in kw else "venue"}  # fmt: skip
     return Config(**{**base, **kw})
 
 
@@ -303,6 +304,35 @@ def test_measured_and_modelled_costs_of_two_venues_never_meet() -> None:
     costs = event_replay.summary([*one["trades"], *two["trades"]])["costs"]
     assert {(v, b): sorted(c) for v, by in costs.items() for b, c in by.items()} == {
         ("GC", "measured"): ["spread"], ("GC", "modelled"): ["commission", "slippage"], ("XAUUSD", "modelled"): ["commission", "slippage", "spread"]}  # fmt: skip
+
+
+def test_quotes_of_a_third_party_are_priced_with_our_own_spread_and_never_called_measured() -> None:
+    """HistData asks 0.35 around the middle; our own model says 0.2. The order pays 0.2, and the record says that it was modelled."""
+    own, foreign = [xau(0, 100.0, 0.2), xau(1, 101.0, 0.2)], [xau(0, 99.925, 0.35), xau(1, 100.925, 0.35)]  # the same middles
+    go = lambda: once(lambda e: e.at == at(0), want(hold=1))  # noqa: E731
+    a = replay(own, go(), config(), Account(10_000.0))
+    b = replay(foreign, go(), config(spread_model=model(0.2), quotes_of="third_party"), Account(10_000.0))
+    assert [t["entry"] for t in b["trades"]] == [t["entry"] for t in a["trades"]] == [pytest.approx(100.2)]
+    assert b["trades"][0]["net"] == pytest.approx(a["trades"][0]["net"]) and b["trades"][0]["costs"]["spread"] == pytest.approx(a["trades"][0]["costs"]["spread"])
+    assert (a["trades"][0]["basis"]["spread"], b["trades"][0]["basis"]["spread"]) == ("measured", "modelled")
+
+
+@pytest.mark.parametrize("spread", [-1.0, 200.0], ids=["crossed", "bid below zero"])
+def test_a_broken_quote_of_a_third_party_is_no_price(spread: float) -> None:
+    bad = xau(0, 101.0 if spread < 0 else -1.0, spread)
+    out = replay([bad, xau(1, 100.0)], once(lambda e: e.at == at(0), want(hold=1)), config(spread_model=model(), quotes_of="third_party"), Account(10_000.0))
+    assert out["trades"] == [] and out["counts"]["broken_quotes"] == 1
+
+
+def test_a_run_by_quotes_says_whose_they_are() -> None:
+    for kw, words in (({"quotes_of": None}, "whose quotes"), ({"quotes_of": "third_party"}, "our own spread model"),
+                      ({"quotes_of": "venue", "spread_model": model()}, "our own spread model")):  # fmt: skip
+        with pytest.raises(ValueError, match=words):
+            replay([xau(0, 100.0)], once(lambda _: True), config(**kw), Account(10_000.0))
+    with pytest.raises(ValueError, match="bars price this run"):
+        replay(bars([(100, 101, 99, 100)]), once(lambda _: True), config(spread_model=model(), quotes_of="venue"), Account(10_000.0))
+    with pytest.raises(ValueError, match="XAUUSD only"):
+        replay([gc(0, 100.0)], once(lambda _: True), config(venue="GC", contract=GC, spread_model=model(), quotes_of="third_party"), Account(10_000.0))
 
 
 def test_the_drawdown_is_that_of_the_worst_price_inside_a_bar() -> None:
