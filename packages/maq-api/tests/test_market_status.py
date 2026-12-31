@@ -451,6 +451,26 @@ async def test_a_poll_without_a_confirmed_account_drops_the_word_and_the_next_on
     assert monitor.trade_status("XAUUSD") is not None
 
 
+def test_the_assistant_gets_the_state_without_the_text_of_a_connection_error(make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> None:
+    """The reason stays; a raw error may name a machine, a path or a login and reaches a hosted model."""
+    from maq_api.assistant import reads
+    from maq_api.scalping import view
+
+    raw = "cannot connect to https://gateway.internal:8443/status as 73519884 (/run/secrets/token)"
+    ctx = make_client(background_tasks=False).app.state.context  # type: ignore[attr-defined]
+    ctx.monitor.snapshot.detail = raw
+    state = judged(utc(2026, 12, 15, 12), link=raw)
+    real = view.view
+    monkeypatch.setattr(ms, "of_monitor", lambda *_: state)
+    monkeypatch.setattr(view, "view", lambda *a: {**real(*a), "market": state.view()})
+    with ctx.database.session() as db:
+        primary = next(t for t in reads._terminals(db, ctx, datetime.now(UTC)) if t["terminal"] == PRIMARY)
+    scalping = reads.scalping_status(SimpleNamespace(ctx=ctx), None)  # type: ignore[arg-type]
+    for found in (primary["gold_market"], scalping["market"]):
+        assert (found["state"], found["reason"], found["detail"]) == (ms.UNKNOWN, "no_connection", None)
+    assert all(word not in str(primary) + str(scalping) for word in ("gateway.internal", "73519884", "/run/secrets"))
+
+
 def test_the_market_page_answers_for_gold_only(client: TestClient) -> None:
     found = {q["instrument"]: q["market_status"] for q in client.get("/api/v1/market").json()["instruments"]}
     assert found["XAUUSD"]["terminal_id"] == PRIMARY and found["XAUUSD"]["state"] in ms.STATES

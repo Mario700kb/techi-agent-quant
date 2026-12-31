@@ -58,8 +58,8 @@ R_NOTE: Final = "realized R = net result / planned risk at the stop"
 COST_NOTE: Final = ("commission is the configured tariff, spread the one paid at the entry, slippage a modelled assumption and no measurement; "
                     "all are already inside net")  # fmt: skip
 #: OD-66: why the engine opens nothing and until when. ``entries_from`` null = not known
-_MARKET: Final = dict.fromkeys(("state", "reason", "detail", "checked_at", "holiday", "published", "closes_at", "reopens_at", "basis", "entries_from",
-                                "trade_allowed", "trade_checked_at", "quote_age_seconds"), True)  # fmt: skip
+_MARKET: Final = ("state", "reason", "checked_at", "holiday", "published", "closes_at", "reopens_at", "basis", "entries_from",
+                  "trade_allowed", "trade_checked_at", "quote_age_seconds")  # fmt: skip
 APART: Final = "PAPER, monitoring only. Experiments, protocols and evidence classes are never added up."
 
 
@@ -197,6 +197,11 @@ def _code(value: Any) -> str | None:
     return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}", value) and not re.search(r"\d{4,}", value) else None
 
 
+def _gold_market(view: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The state of the market without the raw text of a connection error: that may name a machine."""
+    return None if view is None else {**{k: view[k] for k in _MARKET}, "detail": safe_text(view["detail"])}
+
+
 def _counted(values: Mapping[Any, int] | Counter[Any], name: str = "code") -> list[dict[str, Any]]:
     """Counts as rows: a code is a value of the answer, never one of its keys."""
     return [{name: k, "n": int(n)} for k, n in sorted(values.items(), key=lambda i: (-i[1], str(i[0]))) if n]
@@ -276,13 +281,13 @@ def scalping_status(call: Call, _: Any) -> Any:
 
     out: dict[str, Any] = pick(body, {
         "notice": True, "server_allowed": True, "status": True, "status_at": True, "closing_all": True, "problem": True,
-        "blockers": True, "market": _MARKET, "last_tick_at": True, "eligible": True, "gates": [{"key": True, "label": True, "ok": True, "note": True}],
+        "blockers": True, "last_tick_at": True, "eligible": True, "gates": [{"key": True, "label": True, "ok": True, "note": True}],
         "quote": {"freshness": True, "usable": True, "age_seconds": True, "spread": True},
         "account": {"initial_balance": True, "balance": True, "equity": True},
         "risk": {"positions": True, "max_positions": True, "open_risk": True, "day_loss": True, "day_limit": True, "day_remaining": True,
                  "breaker_at": True}})  # fmt: skip
     out |= {
-        "status_reason": body.get("status_reason"), "as_of": now.isoformat(), "tick_stream": _ticks(call.ctx, now),
+        "status_reason": body.get("status_reason"), "as_of": now.isoformat(), "tick_stream": _ticks(call.ctx, now), "market": _gold_market(body.get("market")),
         "followed_protocol": None if current is None else {**current.view(), "running": body.get("status") == "running",
                                                            "trading_days": (body.get("experiment") or {}).get("trading_days")},
         "offered_protocol": {"protocol_key": body["protocol"]["key"], "protocol_version": sp.VERSION_OF.get(body["protocol"]["sha256"]),
@@ -589,7 +594,7 @@ def _terminals(db: Session, ctx: Any, now: datetime) -> list[dict[str, Any]]:
                     "heartbeat_age_s": monitor["heartbeat_age_seconds"], "heartbeat_limit_s": monitor["heartbeat_max_age_seconds"],
                     "gateway_reachable": monitor["gateway_reachable"], "latency_ms": monitor["latency_ms"], "failures_in_a_row": monitor["consecutive_failures"],
                     "detail": safe_text(monitor["detail"]),
-                    "gold_market": None if status is None else {k: status.view()[k] for k in _MARKET},
+                    "gold_market": None if status is None else _gold_market(status.view()),
                     "quote": None if verdict is None else {"freshness": verdict.state.value, "reason": _code(verdict.reason), "age_s": sp.number(verdict.age_seconds, 1),
                                                            "limit_s": verdict.threshold_seconds, "market": verdict.session.state}})  # fmt: skip
     return out
