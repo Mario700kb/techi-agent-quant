@@ -68,10 +68,10 @@ A pass of the engine that takes longer than 1.5 s stops new entries for 60 s (`o
 | 10:28:00.8 to 10:28:02.7 | One single 8 kB write in flight on the database volume, nothing else on the disk; the sampler itself woke up on time, so the VM was not paused |
 | the same moment | PostgreSQL logged two `COMMIT` of 1,991 ms and 1,889 ms |
 | 10:29:10 and 10:37:08 | The same picture for 0.5 s and 0.4 s |
-| 10:51:29.7 and 10:56:31.1 | 0.4 s and 0.5 s, with a finer sampler: write time of the disk 352 and 501 ms, of the database volume 352 and 500 ms; all flushes together 14 and 9 ms |
+| 10:51 to 11:10, five times | 0.3 to 0.7 s, with a finer sampler: write time of the disk 352 to 827 ms, equal to that of the database volume within 1 ms. Flushes: 0 to 15 ms together in four of the five, one flush of 801 ms in the fifth |
 
-In the two stalls with the finer sampler nearly the whole wait counts as write time of the disk's device and equals that of the database volume, while the flushes stayed normal. So it was not the volume layer, not the kernel's write-back throttling and not the cache flush.
-In every stall the disk's own counter showed no write in flight at the moments looked at. It is therefore **open whether the write waited in the VM's own disk driver or on the host**. The stalls above one second were not measured this finely.
+In the five stalls with the finer sampler the wait counts as write time of the disk's device and equals that of the database volume. So it was not the volume layer and not the kernel's write-back throttling. The cache flush alone does not explain it: in four of the five the flushes were fast, in one a flush waited as well.
+In every stall the disk's own counter showed no write in flight at the moments looked at. It is therefore **open whether the write waited in the VM's own disk driver or on the host**. No stall above one second was caught by the finer sampler in its half hour.
 
 | Suspect | Evidence | Verdict |
 |---|---|---|
