@@ -454,7 +454,11 @@ def gates(db: Session, ctx: Any, now: datetime, *, cached: bool = False) -> list
         problem = str(error)
     gate("ledger", "Virtual ledger consistent", not problem, problem)
     settled = row is None or (not row.flatten_requested and not ledger.active_positions(db))
-    gate("settled", "No position left from an earlier run", settled, "positions are still being closed")
+    # three different states: only the first one closes anything; a running experiment simply holds its positions
+    gate("settled", "No position left from an earlier run", settled,
+         "positions are still being closed" if row is None or row.flatten_requested
+         else "the running experiment holds a position or a waiting entry: stop it first, an open position then runs to its own exit" if row.status == "running"
+         else "a position of the stopped run is still open until its stop, target or time limit")  # fmt: skip
     gate("kill_switch", "Global kill switch released", halted(SCALPING) is None, "the global kill switch is engaged")
     kept = ctx.scalping.coverage
     if not cached or kept is None or not timedelta(0) <= now - kept[0] < COVERAGE_CACHE:

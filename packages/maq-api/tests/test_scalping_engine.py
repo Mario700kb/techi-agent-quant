@@ -677,6 +677,27 @@ def test_a_normal_stop_lets_open_positions_run_to_their_exit(rig: Rig) -> None:
     assert rig.client.post("/api/v1/scalping/stop", json={"reason": "again"}).status_code == 409
 
 
+def test_the_gate_of_the_next_activation_says_why_a_position_is_left(rig: Rig) -> None:
+    """2026-12-31: a running experiment that holds a position read "positions are still being closed". Nothing was closing."""
+
+    def note() -> str | None:
+        with rig.ctx.database.session() as db:
+            gate = next(g for g in protocol.gates(db, rig.ctx, rig.now) if g["key"] == "settled")
+            return None if gate["ok"] else gate["note"]
+
+    rig.start()
+    assert note() is None
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    assert note() == "the running experiment holds a position or a waiting entry: stop it first, an open position then runs to its own exit"
+    assert rig.client.post("/api/v1/scalping/stop", json={"reason": "operator test"}).status_code == 200
+    assert note() == "a position of the stopped run is still open until its stop, target or time limit"
+    assert rig.client.post("/api/v1/scalping/emergency-stop", json={"reason": "operator test"}).status_code == 200
+    assert note() == "positions are still being closed"
+    rig.tick(1000)
+    assert rig.statuses() == ["closed"] and note() is None
+
+
 def test_the_next_configuration_never_reaches_the_running_experiment_or_its_positions(rig: Rig) -> None:
     """Operator 2026-12-21: the configuration of the next activation is saved while the experiment runs. The experiment
     keeps its own: its open position keeps its plan, and a second position still opens although the saved
