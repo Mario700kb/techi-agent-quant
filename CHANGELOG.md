@@ -21,7 +21,7 @@ the release lines in Git, the deployment reports and the operator session memory
 - **State and release status:** current state is in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md); release gates are
   in [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
 
-## v03.6.0-rc1 … v03.44.0-rc1 (2026-12-01 … 2026-12-30): one entry per deployment record
+## v03.6.0-rc1 … v03.45.0-rc2 (2026-12-01 … 2026-12-31): one entry per deployment record
 
 Generated on 2026-12-22 from [`docs/evidence/deploy/*_DEPLOYMENT.json`](docs/evidence/deploy/) and checked by hand on a
 sample; the record is the authority for every detail (images, backups, QA, observation, rollback). Newest first. The
@@ -41,6 +41,7 @@ current production state is the generated block in [docs/PROJECT_STATE.md](docs/
 
 | Release | Date (UTC) | Commit | Migration | Scope | Approval | Record |
 |---|---|---|---|---|---|---|
+| v03.45.0-rc2 | 2026-12-31 | `f646329` | none (0028) | Edge discovery, cycle 2: what the platform knows about an idea (cost, closed families, reasons of a refusal), criteria of a hypothesis before its strategy, T2 recorded as NO-GO; Scalping protocol 7 offered, not activated: no entry at a price from before its decision; ticks of the future refused, event replay corrected; API, dashboard `b867cda912dc` | operator, 2026-12-31 | [V03450_RC2](docs/evidence/deploy/V03450_RC2_DEPLOYMENT.json) |
 | v03.44.0-rc1 | 2026-12-30 | `e4d8836` | none (0028) | Tool calls of the AI assistant: up to 12 studies in one call with filters, calls of one answer and kept calls for recommendations as settings, an analysis cut short goes on by the operator's click; result of the feasibility map in the register; API, dashboard `67126553984a` | operator, 2026-12-30 | [V03440_RC1](docs/evidence/deploy/V03440_RC1_DEPLOYMENT.json) |
 | v03.43.0-rc1 | 2026-12-29 | `fd139eb` | none (0028) | Research intelligence, cycle 1: MFE/MAE of every new backtest as a diagnosis; the recorded studies, the baseline and what is new on the card before a strategy is written; the judging code corrected (L1 to L6); T1 recorded as NO-GO; API, research worker and engine, dashboard `f3c994f991c2` | operator, 2026-12-30 local time | [V03430_RC1](docs/evidence/deploy/V03430_RC1_DEPLOYMENT.json) |
 | v03.42.0-rc1 | 2026-12-29 | `2e53f82` | none (0028) | First improvement cycle: the assistant's five recommendations audited and followed to a measurement; one rule for the reason of a refusal; Scalping pauses keep limit, value and cause; failed provider calls by kind; one real backup restored in isolation by the operator; API, dashboard `77fa9ed41485` | operator, 2026-12-29 | [V03420_RC1](docs/evidence/deploy/V03420_RC1_DEPLOYMENT.json) |

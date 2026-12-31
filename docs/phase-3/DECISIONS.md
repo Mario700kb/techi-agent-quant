@@ -1171,7 +1171,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-62 | P2 | Research intelligence, cycle 1: data inventory, L1 to L4, MFE/MAE, evidence first | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-29** (operator): developed in LAB; no historical run, collection or purchase; installed the same day (UTC) with v03.43.0-rc1 after the operator's separate approval; [details](#od-62) |
 | OD-63 | P2 | Research access of the assistant (grouped reading, limit of tool calls) and a map of economic feasibility | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-30** (operator): part A installed the same day with v03.44.0-rc1; the map ran once as approved, a diagnosis; [details](#od-63) |
 | OD-65 | P1 | Scalping PAPER: no entry at a price from before the decision (protocol 7), and three corrections of the data chain | OD-52, OD-64 | **DECIDED 2026-12-30** (operator: correct them before the final release); protocol 7 starts only with the operator's activation; [details](#od-65) |
-| OD-64 | P2 | Intelligent Edge Discovery, cycle 2: ProScalping and Smart Intraday as two directions, edge before strategy | OD-07, OD-44, OD-57, OD-63 (all stay) | **DECIDED 2026-12-30** (operator): development without single technical approvals; T2 was approved on its own and ran once: **NO-GO**; the installation needs its own approval; [details](#od-64) |
+| OD-64 | P2 | Intelligent Edge Discovery, cycle 2: ProScalping and Smart Intraday as two directions, edge before strategy | OD-07, OD-44, OD-57, OD-63 (all stay) | **DECIDED 2026-12-30** (operator): development without single technical approvals; T2 was approved on its own and ran once: **NO-GO**; installed 2026-12-31 with v03.45.0-rc2; [details](#od-64) |
 | OD-57 | P2 | Closing general development; edge discovery, cycle 1 | OD-56, OD-07 (stays open) | **DECIDED 2026-12-27** (operator): one volatility run (**NO-GO**), research by mechanism first; no candidate; v03.38.0-rc2 installed, technical phase closed; [details](#od-57) |
 | OD-56 | P2 | From general development to measuring value: a probability in every AI answer, one volatility check, no new modules | OD-07 (stays open), OD-55 | **DECIDED 2026-12-27** (operator): developed in LAB; no installation and no historical run; [details](#od-56) |
 | OD-55 | P2 | Multi-asset: history export, 7 swap nights, first study written | OD-54 | **DECIDED 2026-12-27** (operator): export for internal research and the swap correction; the study was approved and run once the same day: **NO-GO**; [details](#od-55) |
@@ -1953,6 +1953,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Gateway:** after a rewritten history, ticks of one millisecond keep the terminal's order. It concerned only the first moment of a new stream, in which nothing opens and an open position is already inconclusive. The correction needs a new gateway image, whose installation restarts both
   terminals: a release of its own.
 - **Unchanged:** protocols 1 to 6 (text, sha256, behaviour), a running protocol 6, its configuration, limits, sizing, signals, exits, costs, sessions; every lock; Intraday and Fusion.
+- **Installed on 2026-12-31** with [v03.45.0-rc2](../evidence/deploy/V03450_RC2_DEPLOYMENT.json), without the gateway's correction; protocol 7 is offered, not activated.
 - **Rollback:** an earlier release does not know protocol 7: it stops the experiment and protects open positions to their exit. Protocol 6 can then be activated again.
 
 <a id="od-64"></a>
@@ -1963,7 +1964,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Needs its own decision:** a purchase, a licence, the quarantine, protected periods, a run that an earlier decision ties to an approval, a change of risk or of a running rule, an installation, DEMO or REAL.
 - **Unchanged by it:** OD-07, OD-44, OD-57, OD-63, the hold-outs, the count of trials, protocol 6, Fusion, two terminals. A closed family is not reopened by it. R013-EV is not repeated.
 - **Champion and challenger:** rules only, no code, while there is no candidate ([section 7](SF_EDGE_DISCOVERY_2.md#7-champion-and-challenger)).
-- **Not approved by it:** the installation of the package. The run of T2 was approved on its own on 2026-12-30 by the plan's sha256 `3750796a…24a2`.
+- **Not approved by it:** the installation of the package; it was approved on its own and came on 2026-12-31 with [v03.45.0-rc2](../evidence/deploy/V03450_RC2_DEPLOYMENT.json). The run of T2 was approved on its own on 2026-12-30 by the plan's sha256 `3750796a…24a2`.
 - **Result:** [SF_EDGE_DISCOVERY_2.md](SF_EDGE_DISCOVERY_2.md): T2 ran once, NO-GO in all 4 units; closed without a variant. No qualified candidate.
 
 <a id="od-63"></a>

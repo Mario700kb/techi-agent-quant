@@ -191,7 +191,7 @@ The operator does this in the dashboard, in one new chat, with the subscription 
 
 ## 13. What is known about an idea
 
-OD-64, AQ #39, 2026-12-30. Developed, not installed.
+OD-64, AQ #39, 2026-12-30. Installed 2026-12-31 with v03.45.0-rc2 ([record](../evidence/deploy/V03450_RC2_DEPLOYMENT.json)).
 
 | Question in the chat | Tool | What it gives |
 |---|---|---|

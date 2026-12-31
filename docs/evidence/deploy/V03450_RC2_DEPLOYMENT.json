@@ -1,0 +1,53 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.45.0-rc2: edge discovery, cycle 2 (OD-64, OD-65): what the platform knows about an idea, hypotheses with criteria before a strategy, T2 recorded as NO-GO, Scalping protocol 7 offered and not activated, corrections of ticks and event replay; no running rule changes",
+ "release_commit": "f6463295f4bb (API, dashboard); research worker and engine stay at fd139eb4c3bb, the assistant container at 54c1987b09f5",
+ "commits": [
+  "1cde26b3",
+  "c98a04c0",
+  "dc9c4871",
+  "f38bcfef",
+  "402dec92",
+  "6c5db907",
+  "fc6258e8",
+  "955c4de4",
+  "d323ce49",
+  "b24b2e5d",
+  "8aa0dc5b",
+  "50852654",
+  "1f8c8198",
+  "36f0e8ff",
+  "c615c61a",
+  "87513804",
+  "f6463295"
+ ],
+ "approval": "operator, 2026-12-31 (chat): \"po, miratoj instalimin e f6463295 pasi të kalojnë kontrollet\": API and dashboard, one restart of the API, after CI, Security and Fast passed on this commit",
+ "images": {
+  "api": "sha256:a3d00f4e152c5ccdc8f89fc48a383808f4c074c6380c4a2bd71dc42468e35016 (commit f6463295f4bb; grype 0 critical, 64 high)",
+  "assistant": "sha256:7cedb687dee650e1ecdc39cc8802049802f2e4e741c1aba8be4ca27867369ac3 (unchanged)",
+  "research_worker": "sha256:81a83eee05968965c895cc27d0ef17c18883ad6938bebdb4ae2f778d5a9ded43 (unchanged)",
+  "research_engine": "sha256:b07c7250e16ef637bd7d9626730fbde4cfe7f43b0079e9e6f7781404b6867d31 (unchanged)",
+  "others": "unchanged (mt5, mt5-ea, postgres, proxy)"
+ },
+ "previous_images": {
+  "api": "sha256:36f59e3f470a6c710b13555849b6e256013f13827088662fcc1f99fd2990fc3c (v03.44.0-rc1)"
+ },
+ "dashboard": "release b867cda912dc (previous 67126553984a)",
+ "settings": "none: the API image only",
+ "qa": "Full CI (52850645473), Security (52850649546) and Fast (52850640749) success on f6463295, finished before the start of the installation. Independent review of the corrections: four points found and corrected, the recheck found no blocker; the recorded moment of a decision (decided_at) was added after it, with a test. Update and way back rehearsed with the final image on a throw-away PostgreSQL 18.7 (22 checks, protocol 7 included). On the host: dry runs of installation and rollback, every installed Python file against its recorded sha256, the package proof. Known and not corrected: one local test fails when the test files run in a mixed order (a test that starts the server leaves its thread setting behind); it does not concern the program. v03.45.0-rc1 (b24b2e5d) was never installed.",
+ "migration": "none (schema stays 0028_ai_assistant)",
+ "backups": [
+  "techi-backup-20261231T002814Z (verified by techi-deploy)"
+ ],
+ "deploy": "2026-12-31 UTC, no position open, no analysis and no research running: 00:29:38Z api container recreated, once; 00:29:48Z dashboard switched",
+ "observation": "5 minutes (to 00:34:54Z): clean, 0 restarts of the api, 0 error lines in the api and the worker, recorded facts and open positions identical",
+ "post_checks": "only the api changed; the Intraday terminal gives quotes; Scalping P6 recovered at 00:29:43Z and runs under its own rules; protocol 7 is offered, not activated; the assistant container is reached; locks True/False/False. The scheduled analysis of 00:30:25Z ended partial: Gemini answers with no credit since the evening of 2026-12-30, before the installation; the four other agents answered",
+ "rollback": "release-v034500rc2/software.sh rollback (previous api image and dashboard 67126553984a); no schema change. A running Scalping protocol 7 would be stopped there (open positions stay protected) and protocol 6 can be activated again; a hypothesis with a study or without a version is listed, but its status cannot be changed",
+ "open": [
+  "the operator tries the functions of v03.44 with the real Claude (AI_CONTROL_CENTER.md, section 12, steps 1, 3, 4 and 5)",
+  "activation of Scalping protocol 7: the operator's choice, with password and code",
+  "the gateway's correction (OD-65) is not part of this release: it needs an image of its own and restarts both terminals",
+  "the rule that a synthetic result is not eligible for PAPER runs in the research worker only after its next update",
+  "Gemini: credit or spending cap at the provider, operator"
+ ]
+}
