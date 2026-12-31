@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03450_RC2_DEPLOYMENT.json`](evidence/deploy/V03450_RC2_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03460_RC1_DEPLOYMENT.json`](evidence/deploy/V03460_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.45.0-rc2: edge discovery, cycle 2 (OD-64, OD-65): what the platform knows about an idea, hypotheses with criteria before a strategy, T2 recorded as NO-GO, Scalping protocol 7 offered and not activated, corrections...** |
-| Commits | `1cde26b3`; `c98a04c0`; `dc9c4871`; `f38bcfef`; `402dec92`; `6c5db907`; `fc6258e8`; `955c4de4`; `d323ce49`; `b24b2e5d`; `8aa0dc5b`; `50852654`; `1f8c8198`; `36f0e8ff`; `c615c61a`; `87513804`; `f6463295` |
-| Image digests (short) | api `a3d00f4e`, assistant `7cedb687`, research_engine `b07c7250`, research_worker `81a83eee` |
+| Release | **v03.46.0-rc1: the real state of the gold market instead of holiday dates (OD-66): entries of Scalping protocols 4 to 7 follow the broker's hours and the word of their own terminal; Scalping, Intraday and the assistant...** |
+| Commits | `8861b845`; `e29025e4`; `8f044273` |
+| Image digests (short) | api `d24ce7b0`, assistant `7cedb687`, research_engine `b07c7250`, research_worker `81a83eee` |
 | Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261231T002814Z (verified by techi-deploy) |
-| Rollback target | release-v034500rc2/software.sh rollback (previous api image and dashboard 67126553984a); no schema change. A running Scalping protocol 7 would be stopped there (open positions stay protected) and p... |
+| Backups | techi-backup-20261231T020755Z (verified by techi-deploy) |
+| Rollback target | release-v034600rc1/software.sh rollback (previous api image and dashboard b867cda912dc); no schema change. The earlier release refuses holiday sessions again; open positions keep their plan |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
