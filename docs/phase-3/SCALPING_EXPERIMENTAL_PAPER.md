@@ -82,6 +82,23 @@ holds until the next session.
 - Holding time: it must end before the daily close, so 4 hours leave about 18 hours for entries, 12 hours about 10.
 - The virtual account has no reset: a balance of 0 or less halts the run.
 
+## The state of the market (operator decision 2026-12-31, OD-66)
+
+`services/market_status.py` answers for one terminal whether gold is open for trading. For entries of protocols 4 to 7 it takes the place of their holiday clause; the texts and sha256 of the protocols stay. Rule `XAU-MARKET-STATUS/1`,
+decision and limits: [DECISIONS.md](DECISIONS.md#od-66).
+
+| Shown | When | New entries |
+|---|---|---|
+| MARKET OPEN | the hours, the terminal's trade mode and the stream all say so | yes, except under a guard, which is named: the first hour after a reopening, before a close, a possible early close |
+| MARKET CLOSED | weekend, the broker's published holiday hours, the terminal does not let gold be traded, or a holiday without published hours and 5 minutes without a quote | no |
+| SESSION BREAK | the daily break, 17:00 to 18:00 New York | no |
+| STREAM UNSETTLED | a new stream, a loss or a disconnection in the last 5 minutes | no |
+| STALE QUOTES | no new quote for a minute, or fewer than 20 ticks in the last one | no |
+| MARKET STATUS UNKNOWN | no connection, a clock that runs ahead, no quote, or the terminal has not confirmed for 3 minutes | no |
+
+Open positions keep their stop, target and time limit in every state and are only closed at a valid price. A waiting entry is released. Nothing has to be restarted by hand. The hours of a holiday come from the broker's notice (`PUBLISHED`, with its source).
+The descriptions of protocols 4 and 6 below still name the old holiday clause: that is the frozen text, which OD-66 replaces.
+
 ## Protocol 7 (operator decision 2026-12-30, OD-65)
 
 `SQ-XAU-SCALP-PAPER-07`, sha256 `d645bca1888badd9c47d098e46016d564f51efe442f621e9991ff697fbfe3871`, offered instead of protocol 6 by a release that holds it. It starts only when the operator activates it. A running protocol 6 goes on to its end with its own rules.
@@ -177,7 +194,7 @@ assumptions, not broker evidence.
 
 Weekdays, 07:00 to 20:00 UTC by default. There is no entry when the market closes within the holding time (the daily break starts
 earlier in summer), while the trade server's clock is unknown, or on US and year-end holidays with a closed or shortened session
-(observed days included), such as 24 to 26 December, 31 December and 1 January.
+(observed days included), such as 24 to 26 December, 31 December and 1 January. This is the rule of protocols 1 to 3; since OD-66 protocols 4 to 7 follow the real state of the market.
 
 ## Activation
 

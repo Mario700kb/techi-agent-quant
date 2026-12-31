@@ -38,7 +38,8 @@
   if wanted, the activation of protocol 7 with password and code; protocol 6 goes on until then. The gateway's correction needs an image of its own and restarts both terminals: a separate release. The PAPER eligibility rule for synthetic data also runs in the research worker, whose image changes with its next update.
 - **The check of v03.44.0-rc1 with the real Claude** (operator, about ten minutes, no approval needed; grouped reading already seen on 2026-12-30): [AI_CONTROL_CENTER.md, section 12](phase-3/AI_CONTROL_CENTER.md#12-check-with-the-real-claude-v03440).
 - **Experiment T1** (AQ #38, [result](phase-3/SF_RESEARCH_INTELLIGENCE_1.md#result-2026-12-29)): run once on 2026-12-29 as approved, NO-GO in all 4 units. S7 is closed and no collection of ticks is built.
-- **Gemini is without credit again** since the evening of 2026-12-30 (UTC): the scheduled runs go on with the four other agents and end `partial`; only the operator can end it at the provider (credit or spending cap).
+- **Real market state instead of holiday dates** ([OD-66](phase-3/DECISIONS.md#od-66), AQ #31, AQ #39): developed on 2026-12-31, not installed. Before every holiday the broker's notice should be entered in `services/market_status.PUBLISHED`; without it entries pause around a possible early close.
+- **Gemini was without credit** on the evening of 2026-12-30 (UTC); the operator added credit, and the run of 2026-12-31 01:05 UTC ended `completed` with all five agents.
 - **Gemini answered again** since 2026-12-28 23:00 UTC (hour): the operator raised its spending cap. `parallel_ai` is still off; the operator can switch it on again on the
   Controls page. The improvement register no longer waits for the cap since v03.43.0-rc1.
 - **Research intelligence, cycle 1** ([OD-62](phase-3/DECISIONS.md#od-62), AQ #38): four recommendations of the assistant, installed on 2026-12-29 (UTC) with v03.43.0-rc1 ([record](evidence/deploy/V03430_RC1_DEPLOYMENT.json)). Result and answers:

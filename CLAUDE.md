@@ -1249,6 +1249,8 @@ Doc: `docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md`; live ticks: `docs/architectu
 - Every ledger write of a tick goes through `ledger.observe_ticks`; `TickEngine.place` moves only when every position
   took the batch. A late tick or one behind a hole never wins and never opens. Never fall back to a polled quote or
   another terminal. `Engine` stays the engine of protocols 1 and 2: keep them byte-identical.
+- The market's state (OD-66) is `services/market_status.py`, one answer per terminal; for protocols 4 to 7 it replaces the holiday clause of the frozen text. Never refuse an entry for a date, never call a market open for its ticks alone, never answer for one terminal with
+  the other's facts; what is not known blocks. Published hours go into `PUBLISHED` with their source. Another rule is a new `POLICY` with its own sha256. `schedule.no_entry` is only the measured hours of `tradable_hour`; Intraday reads the state for display only.
 - Protocol 7 (OD-65) is the one offered: protocol 6, but only a tick made and arrived at least `protocol.ORDER_SECONDS` after the stored decision fills an entry (`AFTER_ORDER`,
   `TickEngine._reached`; `reserved_at` is the START of the pass: never measure from it). Protocols 1 to 6 keep their fill, also at a quote from before the decision: never correct it there.
 - Protocol 6 (OD-52): protocol 5 with `SIGNALS_V2` (`signals.evaluate(v2=True)`: M5 EMA9/21, the 30-minute
