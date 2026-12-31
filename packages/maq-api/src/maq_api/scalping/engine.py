@@ -103,6 +103,16 @@ class Engine:
         """The measured limit behind a technical refusal, for its record. Read by nothing that decides."""
         return {"overload": dict(self.overload)} if "overload" in blockers and self.overload is not None else {}
 
+    def market_status(self, now: datetime, config: ScalpingConfig) -> Any:
+        """For the pages: the state of this experiment's own terminal. None without its monitor. Decides nothing."""
+        from maq_api.services import market_status
+
+        return market_status.of_monitor(self.monitor, self.terminal, INSTRUMENT, now) if self.monitor is not None else None
+
+    def _entry_facts(self, now: datetime) -> dict[str, Any]:
+        """What else a position's record keeps about the moment of its decision."""
+        return {}
+
     def records_blocked(self) -> bool:
         """Whether signals of a blocked minute are still evaluated and recorded as refused, with the reasons (version 4)."""
         return False
@@ -594,7 +604,8 @@ class Engine:
         if problem is not None:
             return problem, {}
         quote = {"signal_quote": {"age_s": round((now - market.quote_time).total_seconds(), 2)},
-                 "broker_server": self.server(), "source": self.source(), "ai_context": self._ai_context(db, now)}  # fmt: skip
+                 "broker_server": self.server(), "source": self.source(), "ai_context": self._ai_context(db, now),
+                 **self._entry_facts(now)}  # fmt: skip
         position: ScalpPosition = ledger.reserve(db, row, active, c, result, market, margin, config, now, quote)
         return "reserved", {"position": position.id}
 

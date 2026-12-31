@@ -263,5 +263,5 @@ def test_a_running_version_keeps_its_rules_and_a_good_entry_its_plan(make_client
         assert row is not None and row.status == "running" and rig.engine.reader(db, row) is rig.engine
         body = view.view(db, rig.ctx, rig.now)
     eve = datetime(2026, 12, 24, 12, tzinfo=UTC)
-    assert ("holiday_session", version == V5) in rig.engine.schedule_blockers(eve, CONFIG)
+    assert not [c for c, blocked in rig.engine.schedule_blockers(eve, CONFIG) if blocked and c != "market_status_unknown"]  # OD-66: its published hours, in every version
     assert body["protocol"]["key"] == "SQ-XAU-SCALP-PAPER-07" and body["experiment"]["protocol_sha256"] == version

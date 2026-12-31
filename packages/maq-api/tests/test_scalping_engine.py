@@ -929,6 +929,7 @@ def test_activation_needs_every_gate_the_exact_hashes_and_a_fresh_password(rig: 
     made = rig.rows(ScalpExperiment)[0]
     assert made.protocol_sha256 == protocol.PROTOCOL_SHA256 and all(g["ok"] for g in made.eligibility["gates"])
     assert made.eligibility["source"] == SOURCE  # what it is bound to from now on
+    assert "market_policy" not in made.eligibility  # OD-66 replaces a clause of protocols 4 to 7 only
     assert "scalping.activated" in [e.action for e in rig.rows(ConfigAuditEvent)]
     # operator 2026-12-21: the next configuration may be prepared while the experiment runs; the experiment keeps its own
     kept = (made.config, made.config_sha256)

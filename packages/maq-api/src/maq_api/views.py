@@ -23,6 +23,7 @@ from maq_api.db.models import (
     Signal,
     SystemEvent,
 )
+from maq_api.market_source import PRIMARY
 from maq_api.schemas import (
     AccountView,
     AgentOutputView,
@@ -45,7 +46,7 @@ from maq_api.schemas import (
     RunSummary,
     SignalView,
 )
-from maq_api.services import ai_accounts, ai_costs
+from maq_api.services import ai_accounts, ai_costs, market_status
 from maq_api.services.agents import agent_stats
 from maq_api.services.ai_diagnostics import hold_reason_of
 from maq_api.services.endpoint import endpoint_security
@@ -325,6 +326,8 @@ def quote_views(ctx: AppContext) -> list[QuoteView]:
             "threshold_seconds": verdict.threshold_seconds,
             "session": verdict.session.state,
             "next_open_at": verdict.session.opens_at,
+            # OD-66: gold only, for display. Intraday's own rule stays the verdict above
+            "market_status": market_status.of_monitor(ctx.monitor, PRIMARY, instrument, datetime.now(UTC)).view() if instrument == "XAUUSD" else None,
         }
         if quote is None or quote.bid is None or quote.ask is None:
             views.append(

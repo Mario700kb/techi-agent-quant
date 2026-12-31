@@ -355,6 +355,7 @@ class QuoteView(Model):
     threshold_seconds: int | None = None
     session: str | None = None  # open | closed | always_open | unknown
     next_open_at: datetime | None = None
+    market_status: dict[str, Any] | None = None  # OD-66: services.market_status, XAUUSD only
 
 
 class MarketView(Model):

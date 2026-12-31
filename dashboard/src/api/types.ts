@@ -399,6 +399,13 @@ export interface ServerTime {
   warning: string | null;
 }
 
+/** OD-66 (services/market_status): one terminal's XAUUSD market. ``entries_from`` null = not known, or nothing to wait for. */
+export interface MarketStatusView {
+  state: "open" | "closed" | "session_break" | "stream_unsettled" | "stale_quotes" | "unknown"; reason: string | null; detail: string | null; terminal_id: string;
+  checked_at: string; holiday: boolean; published: "normal" | "closed" | "early_close" | null; closes_at: string | null; reopens_at: string | null;
+  basis: "notice" | "schedule" | "expected"; entries_from: string | null; trade_allowed: boolean | null; trade_checked_at: string | null; quote_age_seconds: number | null;
+}
+
 export interface QuoteView {
   instrument: string;
   broker_symbol: string | null;
@@ -416,6 +423,8 @@ export interface QuoteView {
   threshold_seconds: number | null;
   session: "open" | "closed" | "always_open" | "unknown" | null;
   next_open_at: string | null;
+  /** Gold only; null for the other instruments. */
+  market_status: MarketStatusView | null;
 }
 
 export interface MarketView {

@@ -15,6 +15,7 @@ from maq_api.scalping import ledger, protocol, risk
 from maq_api.scalping.config import ScalpingConfig
 from maq_api.scalping.risk import Limits, Market
 from maq_api.services import config_versions as cv
+from maq_api.services import market_status
 
 RECENT: Final = 30
 TICK_NOTICE: Final = (
@@ -113,7 +114,10 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
     gates = protocol.gates(db, ctx, now, cached=True)
     stored, offer = cv.active(db, cfg.KIND, cfg.KEY), protocol.offered(ctx.settings)
     open_risk = sum(p.risk_money for p in active)
+    found = feed.market_status(now, config)
     return {
+        "market": found.view() if found is not None else None,
+        "market_policy": {**market_status.policy_mark(), "body": market_status.POLICY} if getattr(feed, "v4", False) else None,
         "data_origin": "paper", "notice": notice(feed), "transport": "ticks" if getattr(feed, "ticking", False) else "polled",
         "tick_stream": ctx.tick_feed.view() if ctx.tick_feed is not None else None, "server_allowed": ctx.settings.scalping_paper,
         "status": row.status if row is not None else "off", "status_reason": row.status_reason if row else None,

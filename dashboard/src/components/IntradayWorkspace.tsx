@@ -20,6 +20,7 @@ import { TradeIntelligence } from "./fusion2";
 import { IntradayStops, useIntradayHalt } from "./intradayStop";
 import { KpiTile, Meter, TechDetails } from "./kit";
 import { MarketContext } from "./MarketContext";
+import { MarketState } from "./marketState";
 import { Facts, Pairs, Seg, sourceState, StateWord, SumRow, TabCard } from "./kitV31";
 import { RISK_STEP } from "./paperExecution";
 import { REASON, useCode } from "./scalping";
@@ -94,7 +95,7 @@ export function IntradayWorkspace() {
           ["Effective price source", [terminalTitle(t, "primary", login), accountType(quotes?.source?.account_type)].filter(Boolean).join(" · ")],
           ["Account", `${masked(login) ?? DASH} · ${t("PAPER ledger")}`], ["Decision engine", t("AI agents → Fusion → risk")],
           ["Quote age", <span key="a" className="num">{age ?? DASH}</span>],
-          ["Market", xau?.freshness === "market_closed" ? <>{t("Closed")}{xau.next_open_at && <> · {t("opens")} <Timestamp iso={xau.next_open_at} /></>}</> : t(xau?.freshness === "fresh" ? "Open" : "Unknown")],
+          ["Market", xau?.market_status ? <MarketState key="m" m={xau.market_status} /> : xau?.freshness === "market_closed" ? <>{t("Closed")}{xau.next_open_at && <> · {t("opens")} <Timestamp iso={xau.next_open_at} /></>}</> : t(xau?.freshness === "fresh" ? "Open" : "Unknown")],
         ]} />}
         controls={<IntradayStops compact />}
         sum={<SumRow items={[

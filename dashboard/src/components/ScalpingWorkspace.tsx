@@ -17,6 +17,7 @@ import { EquityChart } from "./EquityChart";
 import { useSearchParam } from "./factory/Tabs";
 import { Meter, TechDetails } from "./kit";
 import { Code, Facts, Pairs, Seg, sourceState, StateWord, SumRow, TabCard } from "./kitV31";
+import { MarketState } from "./marketState";
 import { AccountCard, CLASSES, ClassBlock, CostsCard, ExperimentCard, Gates, NOTE, REASON, REFUSAL, ScalpingStops, STATUS, TickStreamCard, useCode } from "./scalping";
 import { SCALPING_TERMINAL, useScalpingEquity } from "./scalpingOverview";
 import { ToolTable } from "./ToolTable";
@@ -95,6 +96,7 @@ function Workspace({ view, failed }: { view: ScalpingView; failed: boolean }) {
             ["Activation gates", t("{a} of {b} met", { a: met, b: view.gates.length })],
           ] as Array<[string, React.ReactNode]>),
           ...(running && pricing === "primary" ? [["Validation", <>{terminalTitle(t, SCALPING_TERMINAL, login(SCALPING_TERMINAL))} · {t("ticks only")} {tickAge !== null && <span className="num">● {tickAge.toFixed(1)} s</span>}</>] as [string, React.ReactNode]] : []),
+          ...(view.market ? [["Market", <MarketState key="m" m={view.market} />] as [string, React.ReactNode]] : []),
           ["Quote age", <span key="q" className="num">{q.age_seconds === null ? DASH : `${formatNumber(q.age_seconds, 1)} s`} <span className="text-ink-3">/ ≤ {q.max_age_seconds} s</span></span>],
           ...(working && number !== null && number < 4 && cfg.session_start_hour !== undefined ? [["Session", `${String(cfg.session_start_hour).padStart(2, "0")}:00–${String(cfg.session_end_hour).padStart(2, "0")}:00 UTC`] as [string, React.ReactNode]] : []),
           ["Virtual account", `USD ${usd(view.account.initial_balance)} · ${t("own ledger")}`],

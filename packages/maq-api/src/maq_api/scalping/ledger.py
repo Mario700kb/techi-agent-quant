@@ -42,6 +42,11 @@ def event(db: Session, at: datetime, kind: str, name: str, *, entity: str | None
     db.add(ScalpEvent(at=at, kind=kind, event=name, entity_id=entity, code=code, details=details))
 
 
+def has_event(db: Session, entity: str, name: str, code: str) -> bool:
+    return db.scalar(select(ScalpEvent.id).where(ScalpEvent.kind == "account", ScalpEvent.event == name, ScalpEvent.entity_id == entity,
+                                                 ScalpEvent.code == code).limit(1)) is not None  # fmt: skip
+
+
 # ---------------------------------------------------------------- account
 def account(db: Session) -> ScalpAccount | None:
     return db.get(ScalpAccount, ACCOUNT, populate_existing=True)

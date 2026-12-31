@@ -29,6 +29,8 @@ export const BLOCKER: Record<string, string> = {
   quote_source_changed: "The terminal is not on the account, server and account type of the activation",
   kill_switch: "The global kill switch is engaged", risk_config_unavailable: "The risk configuration cannot be read", quote_unavailable: "No usable XAUUSD quote",
   quote_too_old: "The quote is older than its limit", equity_unavailable: "The virtual equity cannot be computed", daily_loss_breaker: "The daily loss breaker is tripped",
+  instrument_not_tradable: "The terminal does not let XAUUSD be traded", market_status_unknown: "The terminal has not confirmed in the last 3 minutes that XAUUSD can be traded",
+  early_close_unknown: "Holiday without published hours: no entry around a possible early close",
   market_closed: "The broker's market is closed", holiday_session: "A holiday session: no entry", reopen_guard: "Within the first hour after the market reopened",
   close_guard: "The market closes before the holding time and its margin end", stream_unsettled: "The tick stream changed or was interrupted in the last 5 minutes",
   ticks_too_sparse: "Too few ticks in the last minute",
@@ -318,7 +320,7 @@ export function CostsCard({ view, cfg }: { view: ScalpingView; cfg: Record<strin
         ["Cooldown between entries", cfg.entry_cooldown_seconds === undefined ? DASH : formatDuration(cfg.entry_cooldown_seconds)],
         ["Maximum holding time", cfg.max_holding_seconds === undefined ? DASH : formatDuration(cfg.max_holding_seconds)],
         followsSessions(view)
-          ? ["Entry session", t("The broker's session in New York time: Sunday 18:00 to Friday 17:00, without the daily break, the first hour after a reopening, the last 30 minutes before a close and holiday sessions")]
+          ? ["Entry session", t("The broker's session in New York time: Sunday 18:00 to Friday 17:00, without the daily break, the first hour after a reopening, and the last 30 minutes before a close. A holiday is traded when the broker's market is really open")]
           : ["Entry session (UTC hours)", cfg.session_start_hour === undefined ? DASH : t("{a}:00 to {b}:00", { a: cfg.session_start_hour, b: cfg.session_end_hour ?? "?" })],
       ]} />
     </Card>
@@ -357,12 +359,14 @@ export function ClassBlock({ cls, label, hint, rows }: { cls: Evidence; label: s
 
 // ------------------------------------------------------------------------------------------------ experiment
 export function ExperimentCard({ view }: { view: ScalpingView }) {
+  const t = useT();
   const e = view.experiment;
   return (
     <Card title="Experiment and protocol" subtitle="The protocol and the configuration are fixed by their hashes for the whole experiment.">
       <KeyValue items={[
         ["Experiment", e ? <span key="e" className="font-mono text-xs">{e.id}</span> : "Not started"],
         ["Activated", e?.activated_at ? <Timestamp key="a" iso={e.activated_at} /> : DASH],
+        ...(view.market_policy ? [["Market status rule", <span key="mp"><span className="mr-2 text-xs text-ink-3">{view.market_policy.key} · {t("replaces the protocol's holiday clause")}</span><Hash sha={view.market_policy.sha256} /></span>] as [string, React.ReactNode]] : []),
         ["Protocol", <span key="p"><span className="mr-2 text-xs text-ink-3">{view.protocol.key}</span><Hash sha={e?.protocol_sha256 ?? view.protocol.sha256} /></span>],
         ["Configuration", <Hash key="c" sha={e?.config_sha256 ?? view.config.sha256} />],
         ["Trading days", e ? e.trading_days : DASH],

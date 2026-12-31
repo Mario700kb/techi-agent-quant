@@ -31,6 +31,7 @@ from maq_api.fusion2 import flags, plans, shadow
 from maq_api.permissions import Permission, permission_for
 from maq_api.services import signal_paper
 from maq_api.services.freshness import Freshness
+from maq_api.services.market_status import TradeStatus
 from tests.auth_support import PASSWORD, fresh_code
 from tests.factories import research_signal
 
@@ -153,6 +154,7 @@ class Monitor:
         self.snapshot = SimpleNamespace(quotes={}, specs={"XAUUSD": dict(SPEC)},
                                         account=SimpleNamespace(currency="USD", leverage=500))  # fmt: skip
         self.fresh = True
+        self.trade: Any = "with the quote"
 
     def account_freshness(self, *, now: Any = None) -> None:
         return None
@@ -166,7 +168,13 @@ class Monitor:
 
     def verdict(self, instrument: str, *, now: Any = None) -> Any:
         return SimpleNamespace(state=Freshness.FRESH if self.fresh else Freshness.STALE, current=self.fresh,
-                               detail="", age_seconds=0.5, session=SimpleNamespace(state="open"))  # fmt: skip
+                               reason="ok" if self.fresh else "too_old", detail="", age_seconds=0.5, threshold_seconds=120,
+                               session=SimpleNamespace(state="open"))  # fmt: skip
+
+    def trade_status(self, instrument: str) -> Any:
+        """The terminal's own word that gold may be traded: read together with the latest quote, unless a test sets another."""
+        quote = self.snapshot.quotes.get(instrument)
+        return self.trade if self.trade != "with the quote" else TradeStatus(True, quote.observed_at) if quote is not None else None
 
 
 class Desk:

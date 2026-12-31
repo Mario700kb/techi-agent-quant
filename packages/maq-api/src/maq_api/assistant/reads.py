@@ -41,6 +41,7 @@ from maq_api.db.models import (
     SystemEvent,
 )
 from maq_api.scalping import period as sp
+from maq_api.services import market_status
 
 if TYPE_CHECKING:
     from maq_api.assistant.tools import Call, ToolRefused
@@ -56,6 +57,9 @@ GOLD: Final = "XAUUSD"
 R_NOTE: Final = "realized R = net result / planned risk at the stop"
 COST_NOTE: Final = ("commission is the configured tariff, spread the one paid at the entry, slippage a modelled assumption and no measurement; "
                     "all are already inside net")  # fmt: skip
+#: OD-66: why the engine opens nothing and until when. ``entries_from`` null = not known
+_MARKET: Final = dict.fromkeys(("state", "reason", "detail", "checked_at", "holiday", "published", "closes_at", "reopens_at", "basis", "entries_from",
+                                "trade_allowed", "trade_checked_at", "quote_age_seconds"), True)  # fmt: skip
 APART: Final = "PAPER, monitoring only. Experiments, protocols and evidence classes are never added up."
 
 
@@ -272,7 +276,7 @@ def scalping_status(call: Call, _: Any) -> Any:
 
     out: dict[str, Any] = pick(body, {
         "notice": True, "server_allowed": True, "status": True, "status_at": True, "closing_all": True, "problem": True,
-        "blockers": True, "last_tick_at": True, "eligible": True, "gates": [{"key": True, "label": True, "ok": True, "note": True}],
+        "blockers": True, "market": _MARKET, "last_tick_at": True, "eligible": True, "gates": [{"key": True, "label": True, "ok": True, "note": True}],
         "quote": {"freshness": True, "usable": True, "age_seconds": True, "spread": True},
         "account": {"initial_balance": True, "balance": True, "equity": True},
         "risk": {"positions": True, "max_positions": True, "open_risk": True, "day_loss": True, "day_limit": True, "day_remaining": True,
@@ -578,10 +582,14 @@ def _terminals(db: Session, ctx: Any, now: datetime) -> list[dict[str, Any]]:
         monitor, tid = t["monitor"], t["terminal_id"]
         market = ctx.monitor if tid == PRIMARY else ctx.terminal_markets.get(tid)
         verdict = market.verdict(GOLD, now=now) if market is not None else None
+        status = None  # Scalping's own answer, with its tick stream, is in the scalping read
+        if market is not None and tid == PRIMARY:
+            status = market_status.of_monitor(market, tid, GOLD, now)
         out.append({"terminal": tid, "role": t["role"], "installed": t["installed"], "state": monitor["state"], "identity": t["identity"]["status"],
                     "heartbeat_age_s": monitor["heartbeat_age_seconds"], "heartbeat_limit_s": monitor["heartbeat_max_age_seconds"],
                     "gateway_reachable": monitor["gateway_reachable"], "latency_ms": monitor["latency_ms"], "failures_in_a_row": monitor["consecutive_failures"],
                     "detail": safe_text(monitor["detail"]),
+                    "gold_market": None if status is None else {k: status.view()[k] for k in _MARKET},
                     "quote": None if verdict is None else {"freshness": verdict.state.value, "reason": _code(verdict.reason), "age_s": sp.number(verdict.age_seconds, 1),
                                                            "limit_s": verdict.threshold_seconds, "market": verdict.session.state}})  # fmt: skip
     return out
@@ -798,7 +806,9 @@ def _calendar(day: sp.Span) -> dict[str, Any]:
     from maq_api.services.market_context import COVERS, EVENT_NAMES
 
     opens = datetime.combine(day.day - timedelta(days=1), time(18), sp.NEW_YORK).astimezone(UTC)
-    out: dict[str, Any] = {"holiday": no_entry_date(day.day), "opens_at": _iso(opens), "closes_at": _iso(day.end)}
+    rule = market_status.PUBLISHED.get(day.day)
+    out: dict[str, Any] = {"holiday": no_entry_date(day.day), "broker_hours": rule if rule is None or isinstance(rule, str) else f"early close {rule:%H:%M} New York",
+                           "holiday_note": "a holiday's date alone blocks no entry; the broker's hours and the live market decide", "opens_at": _iso(opens), "closes_at": _iso(day.end)}
     live = econ_calendar.live()
     if not date.fromisoformat(live["covers_from"]) <= day.day < date.fromisoformat(live["covers_until"]):
         return {**out, "releases": None, "releases_note": "the calendar does not cover this date"}

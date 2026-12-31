@@ -16,6 +16,7 @@ from maq_api.db.models import ScalpAccount, ScalpExperiment
 from maq_api.scalping import config as cfg
 from maq_api.scalping import ledger, protocol
 from maq_api.services import config_versions as cv
+from maq_api.services import market_status
 from maq_api.services.ai_accounts import ConfigError
 
 
@@ -85,8 +86,10 @@ def activate(db: Session, ctx: Any, *, actor: str, protocol_sha256: str, config_
     source = protocol.source_now(db, ctx)  # what the experiment is bound to: another account, server or type opens nothing
     if source is None or not source.complete:
         raise ConfigError(409, "gates_open", "the terminal's account is not known")
+    # OD-66: approved together with the protocol whose holiday clause it replaces
+    policy = {"market_policy": market_status.policy_mark()} if offer.sha256 in protocol.SESSIONED else {}
     made = ScalpExperiment(protocol=offer.body, protocol_sha256=protocol_sha256, config=cfg.content(config),
-                           config_sha256=config_sha256, eligibility={"gates": measured, "source": source.as_dict(), "coverage": _coverage(ctx)},
+                           config_sha256=config_sha256, eligibility={"gates": measured, "source": source.as_dict(), "coverage": _coverage(ctx), **policy},
                            data_use_reference=data_use_reference.strip()[:255], activated_by=actor, activated_at=now)  # fmt: skip
     db.add(made)
     db.flush()

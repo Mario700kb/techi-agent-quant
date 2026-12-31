@@ -2,6 +2,7 @@
 // A virtual XAUUSD engine on its own USD 10,000 account. Nothing here reaches a broker; an unknown value is null, never zero.
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./client";
+import type { MarketStatusView } from "./types";
 
 export const SCALPING_REFRESH_MS = 2_500;
 
@@ -29,6 +30,8 @@ export interface ScalpingView {
   /** "ticks": the experiment is judged on every tick (protocol 3). Absent in an older server: polled quotes. */
   transport?: "ticks" | "polled";
   tick_stream?: TickStreamView | null;
+  /** OD-66: the market of the engine's own terminal, and the rule that replaces the protocol's holiday clause. Absent in an older server. */
+  market?: MarketStatusView | null; market_policy?: { key: string; sha256: string; body: Record<string, unknown> } | null;
   data_origin: string; notice: string; server_allowed: boolean; status: ScalpStatus | string; status_reason: string | null; status_at: string | null;
   closing_all: boolean; problem: string | null; blockers: string[]; last_tick_at: string | null; eligible: boolean; gates: ScalpGate[];
   /** ``source``: the terminal and account the engine reads; absent in an older server. */

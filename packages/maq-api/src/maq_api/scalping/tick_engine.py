@@ -25,9 +25,10 @@ from sqlalchemy.orm import Session
 
 from maq_api.db.models import ScalpAccount, ScalpPosition
 from maq_api.scalping import ledger, protocol, schedule, signals
-from maq_api.scalping.config import ScalpingConfig
+from maq_api.scalping.config import INSTRUMENT, ScalpingConfig
 from maq_api.scalping.engine import Bars, Engine
 from maq_api.scalping.risk import Candidate, Limits, Market, plan_problem
+from maq_api.services import market_status
 
 PASS_EVERY: Final = 1.0  # seconds without a deciding tick
 WATCHDOG: Final = 3.0  # then the ordinary loop runs the pass itself
@@ -59,6 +60,7 @@ class TickEngine(Engine):
         self.troubled_at: float | None = None  # the last pass that saw a problem of the stream (version 4)
         self.trouble: str | None = None  # ... and which one
         self.unsettled: dict[str, Any] | None = None  # why the stream is not settled, as of the last pass that asked
+        self.marked: str | None = None  # the experiment whose record names the market status policy
         self.reserved: list[str] = []  # version 7: the intents of the pass that runs
         self.decided: dict[str, datetime] = {}  # ... and when each was stored: only then could an order leave. A restart cancels every intent
         self._lock = threading.Lock()
@@ -104,8 +106,53 @@ class TickEngine(Engine):
     def schedule_blockers(self, now: datetime, config: ScalpingConfig) -> list[tuple[str, bool]]:
         if not self.v4:
             return super().schedule_blockers(now, config)
-        reason = schedule.no_entry(now, config.max_holding_seconds, shortened=self.v6)
-        return [(code, reason == code) for code in ("market_closed", "holiday_session", "reopen_guard", "close_guard")]
+        # OD-66: the broker's hours and this terminal's own word, never a holiday's date. ``schedule.no_entry`` stays for the measured hours only
+        found = market_status.entry_guard(now, config.max_holding_seconds, self._m1())
+        reason, trade = found[0] if found else None, market_status.trade_problem(self._trade(), now)
+        return [*((code, trade == code) for code in ("instrument_not_tradable", "market_status_unknown")),
+                *((code, reason == code) for code in ("market_closed", "reopen_guard", "close_guard", "early_close_unknown"))]  # fmt: skip
+
+    def _m1(self) -> tuple[Any, ...]:
+        bars = self.bars
+        return bars.m1 if bars is not None and bars.server == self.server() and bars.source in (None, self.source()) else ()
+
+    def _trade(self) -> market_status.TradeStatus | None:
+        return self.monitor.trade_status(INSTRUMENT) if self.monitor is not None else None
+
+    def _settled(self) -> tuple[float | None, str | None]:
+        """Seconds since the stream's last interruption or problem, and what it was. None: not connected."""
+        feed = self.ctx.tick_feed
+        settled, cause = (feed.settled_for(), feed.unsettled_by) if feed is not None else (None, "no_feed")
+        if settled is not None and self.troubled_at is not None and self.clock() - self.troubled_at < settled:
+            settled, cause = self.clock() - self.troubled_at, f"source_problem: {self.trouble}"
+        return settled, cause
+
+    def market_status(self, now: datetime, config: ScalpingConfig) -> Any:
+        feed, limit = self.ctx.tick_feed, protocol.LIVE_V4
+        if not self.v4 or self.monitor is None:
+            return super().market_status(now, config)
+        if feed is None:  # the engine opens nothing without the stream, so a polled quote may not say "open" for it
+            return market_status.judge(now, self.terminal, link="no_feed", trade=self._trade(), quote_age=None,
+                                       guard=market_status.entry_guard(now, config.max_holding_seconds, self._m1()))  # fmt: skip
+        last = feed.latest()
+        return market_status.judge(
+            now, self.terminal, link=feed.problem(), trade=self._trade(), quote_age=(now - last.at).total_seconds() if last is not None else None,
+            settled=(self._settled()[0], limit["settled_s"]), sparse=feed.count_since(now - timedelta(seconds=limit["tick_window_s"])) < limit["ticks_in_window_min"],
+            guard=market_status.entry_guard(now, config.max_holding_seconds, self._m1()))  # fmt: skip
+
+    def _entry_facts(self, now: datetime) -> dict[str, Any]:
+        """Results under the policy, and those of a holiday session, can be told apart from the earlier ones."""
+        return {"market": {"policy": market_status.POLICY["key"], "holiday": market_status.hours(now).holiday}} if self.v4 else {}
+
+    def _enter_step(self, db: Session, now: datetime) -> tuple[bool, bool]:
+        changed, good = super()._enter_step(db, now)
+        row = ledger.account(db) if self.v4 and self.running else None
+        if row is not None and row.experiment_id is not None and row.experiment_id != self.marked:
+            if ledger.has_event(db, row.experiment_id, "market_policy", market_status.POLICY_SHA256[:48]):
+                self.marked = row.experiment_id  # only what is stored counts: a commit that failed is written again
+            else:
+                ledger.event(db, now, "account", "market_policy", entity=row.experiment_id, code=market_status.POLICY_SHA256[:48], details=market_status.POLICY)
+        return changed, good
 
     def live_blockers(self, now: datetime) -> list[tuple[str, bool]]:
         if not self.v4:
@@ -114,9 +161,7 @@ class TickEngine(Engine):
         problem = "no_feed" if feed is None else feed.problem()
         if problem is not None:
             self.troubled_at, self.trouble = self.clock(), problem
-        settled, cause = (feed.settled_for(), feed.unsettled_by) if feed is not None else (None, "no_feed")
-        if settled is not None and self.troubled_at is not None and self.clock() - self.troubled_at < settled:
-            settled, cause = self.clock() - self.troubled_at, f"source_problem: {self.trouble}"
+        settled, cause = self._settled()
         self.unsettled = {"limit_seconds": limit["settled_s"], "seconds": None if settled is None else round(settled, 1), "cause": cause}
         recent = feed.count_since(now - timedelta(seconds=limit["tick_window_s"])) if feed is not None else 0
         return [("stream_unsettled", settled is None or settled < limit["settled_s"]),
@@ -139,6 +184,9 @@ class TickEngine(Engine):
 
     def _enter(self, db: Session, row: ScalpAccount, c: Candidate, market: Market, config: ScalpingConfig, limits: Limits,
                spec: dict[str, Any], value: float, now: datetime) -> tuple[str, dict[str, Any]]:  # fmt: skip
+        late = next((code for code, blocked in self.schedule_blockers(now, config) if blocked), None) if self.v4 else None
+        if late is not None:
+            return late, {}  # the bars that came during this pass show an interruption its first look could not see
         problem = plan_problem(config, c.side, c.facts, c.stop_distance, c.target_distance, value, market) if self.v6 else None
         if problem is not None:
             return problem.code, problem.facts

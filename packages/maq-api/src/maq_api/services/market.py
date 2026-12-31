@@ -58,6 +58,7 @@ from maq_api.redaction import mask_login
 from maq_api.services.endpoint import EndpointCheck, check_gateway_url
 from maq_api.services.events import EventRecorder
 from maq_api.services.freshness import Freshness, Verdict, classify, threshold_for
+from maq_api.services.market_status import TradeStatus
 from maq_api.settings import ApiSettings
 from maq_api.status import ConnectionState, DataOrigin, EventCategory, Severity
 from maq_brokers.base import (
@@ -78,6 +79,8 @@ TERMINAL_BUILD_KEY = "mt5_terminal_build"  # dashboard_settings: the last build 
 
 MAX_BACKOFF_SECONDS = 120
 SYMBOL_REFRESH_POLLS = 30
+GOLD = "XAUUSD"
+TRADE_STATUS_EVERY = timedelta(seconds=30)  # OD-66: how often the terminal is asked whether gold may be traded
 
 
 @dataclass
@@ -217,6 +220,8 @@ class MarketMonitor:
             None  # quotes go to the database at most every N s
         )
         self._snapshot_pruned_to = 0  # the highest id already pruned (quote history retention)
+        self._trade: dict[str, TradeStatus] = {}  # OD-66: the terminal's word that the instrument may be traded
+        self._trade_asked_at: datetime | None = None  # ... and when it was last asked, also in vain
         self._lock = asyncio.Lock()
         self._last_identity: AccountIdentity | None = None  # survives failures and rejections
         self._identity_changes: list[tuple[AccountIdentity, AccountIdentity, str]] = []
@@ -388,6 +393,7 @@ class MarketMonitor:
                     snap.specs[instrument] = (await broker.symbol_spec(symbol)).model_dump(
                         mode="json"
                     )
+        await self._read_trade_status(broker, now)  # after the prices: it may never cost one
         if not await self._confirm_identity(broker, identity, now):
             return
         verdicts = [self.verdict(i) for i in self._instruments if i in snap.quotes]
@@ -450,6 +456,7 @@ class MarketMonitor:
         snap = self.snapshot
         snap.quotes.clear()
         snap.specs.clear()
+        self._forget_trade()
         snap.available_symbols = None
         snap.positions, snap.positions_error = None, None
         snap.deals, snap.deals_error = None, None
@@ -468,6 +475,8 @@ class MarketMonitor:
             return False
         except Exception as error:  # cannot confirm: drop what this poll read
             snap.quotes = {k: q for k, q in snap.quotes.items() if q.observed_at != now}
+            self._trade = {k: t for k, t in self._trade.items() if t.read_at != now}
+            self._trade_asked_at = None  # the next good poll asks again at once
             state = (ConnectionState.DISCONNECTED if isinstance(error, BrokerConnectionError)
                      else ConnectionState.ERROR)  # fmt: skip
             await self._fail(state, f"account identity not confirmed after the read: {error}", now)
@@ -567,10 +576,35 @@ class MarketMonitor:
         snap.positions, snap.positions_error = None, "MT5 account not verified"
         snap.deals, snap.deals_error = None, "MT5 account not verified"
         snap.specs.clear()  # the next account's contract is read fresh
+        self._forget_trade()
         snap.terminal = None
         snap.next_retry_at = None  # no backoff: the next poll looks again
         self._deals_read_at = None
         await self.close()
+
+    async def _read_trade_status(self, broker: ReadOnlyBroker, now: datetime) -> None:
+        """OD-66: whether the terminal lets gold be traded, asked at most every 30 s. A failed read, whatever its kind, keeps the last word, which then
+        grows too old (``market_status.TRADE_STATUS_SECONDS``). Kept apart from ``specs``: what sizes a position does not change here."""
+        asked = self._trade_asked_at
+        symbol = resolve_symbol(GOLD, self.snapshot.available_symbols, self.settings.symbol_map)
+        if GOLD not in self._instruments or symbol is None or (
+                asked is not None and timedelta(0) <= now - asked < TRADE_STATUS_EVERY):  # fmt: skip
+            return
+        self._trade_asked_at = now
+        try:
+            self._trade[GOLD] = TradeStatus((await broker.symbol_spec(symbol)).trade_allowed, now)
+        except BrokerError as error:
+            log.info("the trade status of gold was not read: %s", type(error).__name__)
+        except Exception:  # an answer nobody expected must not stop the poll
+            log.exception("the trade status of gold could not be read")
+
+    def _forget_trade(self) -> None:
+        self._trade.clear()
+        self._trade_asked_at = None
+
+    def trade_status(self, instrument: str) -> TradeStatus | None:
+        """This terminal's own word that the instrument may be traded, or None when it was never read for this account."""
+        return self._trade.get(instrument) if self.held() is None else None
 
     def verdict(self, instrument: str, *, now: datetime | None = None) -> Verdict:
         """Freshness of the kept quote for ``instrument`` (one classifier for every consumer)."""
@@ -610,6 +644,7 @@ class MarketMonitor:
         snap.deals, snap.deals_error = None, "account rejected"
         snap.quotes.clear()
         snap.specs.clear()
+        self._forget_trade()
         self._backoff(now)
         await self.close()
 

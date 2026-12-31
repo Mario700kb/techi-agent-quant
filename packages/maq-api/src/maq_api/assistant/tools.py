@@ -617,7 +617,7 @@ TOOLS: Final[tuple[Tool, ...]] = (
     Tool("get_paper_trades", "Intraday PAPER account", "Balance, risk, open and recent PAPER positions of Intraday.", _paper, permission="trading"),
     Tool("get_signal_rejections", "Refused and held signals", "Why Intraday analyses of the last 7 days ended in HOLD or were refused.", _refusals,
          permission="trading"),
-    Tool("get_scalping_status", "Scalping now", "The Scalping PAPER engine now: state, running protocol, gates, today by experiment.",
+    Tool("get_scalping_status", "Scalping now", "The Scalping PAPER engine now: state, the market of its terminal (why no entry, when it resumes), running protocol, gates, today by experiment.",
          reads.scalping_status, permission="trading"),
     Tool("get_scalping_period", "Scalping results", "EVERY closed Scalping position of one or more sessions: by protocol, evidence, strategy, side, exit; costs.",
          reads.scalping_period, permission="trading", args=reads.PeriodArgs),
