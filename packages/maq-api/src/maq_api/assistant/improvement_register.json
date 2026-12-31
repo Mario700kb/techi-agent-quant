@@ -113,7 +113,7 @@
     {
      "claim": "The cause is not known.",
      "verdict": "partly_confirmed",
-     "found": "The pauses go together with slow writes of the server's virtual disk: about 14 ms with a pause, 7 ms without, and single writes above one second. This is a strong link, not yet a proof."
+     "found": "The pauses go together with slow writes of the server's virtual disk: about 14 ms with a pause, 7 ms without, and single writes above one second. This is a strong link, not yet a proof. Audit of 2026-12-31: a commit was caught waiting 1.9 s for one small write that did not finish in time below PostgreSQL; checkpoints, locks and the processor are ruled out, backups and own load add little. The host is the most likely place, not proven."
     },
     {
      "claim": "An unsettled stream is a defect.",

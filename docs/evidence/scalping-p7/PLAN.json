@@ -1,0 +1,55 @@
+{
+ "format": "techi-technical-experiment/1",
+ "written": "2026-12-31",
+ "decision": "OD-67",
+ "status": "written before any activation; the operator activates or not",
+ "what": "Quality of the virtual fill under protocol 7. Never a candidate strategy, never evidence for or against an edge, never pooled with another protocol.",
+ "protocol_sha256": "d645bca1888badd9c47d098e46016d564f51efe442f621e9991ff697fbfe3871",
+ "configuration_sha256": "5f1f594c45100baca3f20c0205ddf5ed57c57dff5a4e279c787722b1cfa006b2",
+ "before_the_start": [
+  "protocol 6 is stopped and holds no position",
+  "the gateway of OD-67 is installed and accepted, or the operator decided to leave it out",
+  "every gate of the page is green"
+ ],
+ "terms": {
+  "session": "a trading session that the engine counts as a trading day (no holiday session), in which the experiment was active before the first hour that allows entries and was neither stopped nor halted before the end of the last one. A restart, an overload or a lost stream in between is reported and does not remove the session",
+  "entry": "a filled entry of this experiment whose position is closed",
+  "inconclusive_share": "entries with evidence inconclusive, divided by entries with evidence reliable or inconclusive; administrative ones are reported apart",
+  "change": "another content of packages/maq-api/src/maq_api/scalping, services/tick_feed.py, services/scalping_bars.py or services/market_status.py of maq_api, or maq_brokers/tick_stream.py, compared between the installed commits; another gateway image on the terminal of Scalping; another configuration sha256. Any other release and every restart is no change"
+ },
+ "end": {
+  "rule": "the first close of a session at which both minima are met; otherwise the close of session 20 or 45 calendar days after the activation, whichever comes first. The operator stops the experiment then; it is judged on the entries up to that close, whenever the stop comes",
+  "min_sessions": 10,
+  "min_entries": 300,
+  "max_sessions": 20,
+  "max_calendar_days": 45
+ },
+ "fail": [
+  "an entry whose quote was made by the broker's clock earlier than 0.25 s after the stored decision",
+  "a halt with one of the reasons in fail_halts"
+ ],
+ "pass": "no fail case, no change, both minima met at the end, inconclusive_share at most 0.10",
+ "otherwise": "INCONCLUSIVE: a stop before the end, a change, a minimum not met, a larger inconclusive_share, or a halt with any other reason (failed passes, the virtual account used up, a release that cannot use the configuration)",
+ "reported_without_a_limit": [
+  "seconds from the stored decision to the quote that filled: median and 95th percentile",
+  "price from the signal's quote to the fill's quote, in basis points and as a share of the risk, 95 % interval with one session as one draw",
+  "entries released or refused after the decision, by reason, overload apart",
+  "restarts, overloads, days on which the daily breaker tripped, and the sessions that did not count, each with its reason"
+ ],
+ "source": "scalp_positions (status, reason, times, signal and entry quotes, risk_money, money_per_price, evidence), the events 'opened' (decided_at) and those of the account (activated, halted, stopped, recovered), the refused decisions, scalp_days, and the installed commits; one read-only query, no change of the engine",
+ "cannot_say": [
+  "real slippage, order time, rejections, partial fills: no order is sent",
+  "the time of arrival of the quote that filled is not stored; the engine checks it, this record cannot"
+ ],
+ "order_of_judging": "FAIL first: a fail case before the end decides at once and stays, whatever is stopped, installed or changed afterwards. Then INCONCLUSIVE, then PASS",
+ "fail_halts": [
+  "the balance does not match the closed positions",
+  "the peak balance is below the balance",
+  "more active positions than slots",
+  "an open position is incomplete",
+  "the account has no experiment",
+  "the experiment's configuration does not match its sha256"
+ ],
+ "reference": "this file is committed before the activation; the operator gives its sha256 as the data-use reference, and the stored reference is compared with it right after the activation. The page itself checks only the length of that field",
+ "runs": 1
+}

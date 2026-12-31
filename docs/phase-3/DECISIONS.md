@@ -1170,6 +1170,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-61 | P1 | First improvement cycle: the five recommendations of the assistant, audited and followed to a measurement | OD-60, OD-02 | **DECIDED 2026-12-29** (operator): one package, no change of risk, strategies, P1-2, the protected period or OD-07; installed the same day with v03.42.0-rc1 after the operator's separate approval; [details](#od-61) |
 | OD-62 | P2 | Research intelligence, cycle 1: data inventory, L1 to L4, MFE/MAE, evidence first | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-29** (operator): developed in LAB; no historical run, collection or purchase; installed the same day (UTC) with v03.43.0-rc1 after the operator's separate approval; [details](#od-62) |
 | OD-63 | P2 | Research access of the assistant (grouped reading, limit of tool calls) and a map of economic feasibility | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-30** (operator): part A installed the same day with v03.44.0-rc1; the map ran once as approved, a diagnosis; [details](#od-63) |
+| OD-67 | P1 | Scalping: end of experiment P6, P7 as a technical experiment only, technical closure and research reorientation | OD-57 (stays), OD-65, OD-66 | **DIRECTED 2026-12-31** (operator): no new variants of breakout, pullback and reversion; documents, tests and packages. **Open:** the stop of P6, the activation of P7, the gateway's installation; [details](#od-67) |
 | OD-66 | P1 | Scalping PAPER: the real state of the market instead of a list of holiday dates | OD-52, OD-65 | **DECIDED 2026-12-31** (operator): built for protocols 4 to 7, installed 2026-12-31 with v03.46.0-rc1; [details](#od-66) |
 | OD-65 | P1 | Scalping PAPER: no entry at a price from before the decision (protocol 7), and three corrections of the data chain | OD-52, OD-64 | **DECIDED 2026-12-30** (operator: correct them before the final release); protocol 7 starts only with the operator's activation; [details](#od-65) |
 | OD-64 | P2 | Intelligent Edge Discovery, cycle 2: ProScalping and Smart Intraday as two directions, edge before strategy | OD-07, OD-44, OD-57, OD-63 (all stay) | **DECIDED 2026-12-30** (operator): development without single technical approvals; T2 was approved on its own and ran once: **NO-GO**; installed 2026-12-31 with v03.45.0-rc2; [details](#od-64) |
@@ -1939,6 +1940,20 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Built:** [AI_ASSISTANT.md](AI_ASSISTANT.md).
 - **The provider route** was open here and is decided in [OD-59](#od-59).
 - **Installed on 2026-12-28** with [v03.40.0-rc1](../evidence/deploy/V03400_RC1_DEPLOYMENT.json). **Open:** the review of the Figma states.
+
+<a id="od-67"></a>
+### OD-67 · [P1] Scalping: end of P6, what P7 is, technical closure, research reorientation (2026-12-31)
+
+- **Operator directive (2026-12-31, written):** the audit of P6 is accepted; PAPER and history show no advantage. No new variants of breakout, pullback and reversion that change parameters only. The formal end of P6 is prepared, the conflict between OD-57 and P7 is cleared, the slow
+  commits are diagnosed, the gateway and the market state are finished, T2 stays closed, and the unmeasured mechanisms are put into one matrix. Nothing is installed or activated without approval.
+- **P6 ends by the operator's own stop.** Its results, versions and evidence stay as recorded and are never pooled. No position is closed or changed for it.
+- **OD-57 stays, and P7 is no exception from it.** OD-57 says "no protocol 7"; it was written when that meant a new trading idea, and is read so from now on. This P7 has the rules of P6 with a corrected fill. If the operator activates it, it is a **technical experiment about the quality of the fill**: no candidate, no evidence of an edge, no promotion, no closed
+  family reopened. Criteria and duration are fixed beforehand in a plan with the sha256 `76f24d77…0a77`: at least 10 sessions and 300 entries, at most 20 sessions or 45 calendar days ([section 2](SCALPING_TECHNICAL_CLOSURE.md#2-p7-what-it-is-and-od-57)).
+- **Slow commits:** the wait is in the storage path below PostgreSQL, most likely on the virtualisation host, which is not proven ([section 3](SCALPING_TECHNICAL_CLOSURE.md#3-why-protect_commit-is-slow)). No purchase and no change of the infrastructure; durability and risk limits stay. The next step is a read-only look at the host by the operator.
+- **T2:** NO-GO as recorded, not repeated, criteria unchanged. What it closed and what not: [SF_RESEARCH_REORIENTATION.md](SF_RESEARCH_REORIENTATION.md#1-what-t2-closed-and-what-not).
+- **Research:** no mechanism in the matrix is ready for a counted run; no module is built.
+- **Open for the operator:** (1) the stop of P6; (2) the installation of the gateway on both terminals; (3) the activation of P7, or leaving Scalping stopped; (4) whether a strategy on the agents' direction is given up when no agent knows it by session 130 of the scorecard.
+- **Unchanged:** OD-07, OD-44, OD-57, OD-63, risk, Fusion, protocols 1 to 7 and their sha256, the hold-outs, the quarantine, the count of trials.
 
 <a id="od-66"></a>
 ### OD-66 · [P1] Scalping PAPER: the real state of the market instead of a list of holiday dates (2026-12-31)

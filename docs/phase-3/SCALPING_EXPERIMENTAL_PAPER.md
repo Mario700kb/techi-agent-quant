@@ -106,6 +106,8 @@ The descriptions of protocols 4 and 6 below still name the old holiday clause: t
 Both clocks are asked because they differ. Without such a tick the intent expires. Signals, entry check, sizing, exits, costs, sessions, live conditions and limits are those of protocol 6. No order of ours was ever sent: 0.25 s is an assumption, and real slippage stays unknown.
 The `opened` event keeps the moment of the decision (`decided_at`), so every entry can be checked against the rule; `quote_before_decision` in the report counts from the start of the pass.
 
+**What it is (OD-67):** a technical experiment about the quality of the fill, never a candidate strategy. Conditions, criteria and duration are fixed before an activation: [SCALPING_TECHNICAL_CLOSURE.md, section 2](SCALPING_TECHNICAL_CLOSURE.md#2-p7-what-it-is-and-od-57).
+
 ## Protocol 6 (operator decision 2026-12-24, OD-52)
 
 `SQ-XAU-SCALP-PAPER-06`, sha256 `f5f5d38e2dc565f91898b35991be62dd83b4df3199221f4da273174a63112c73`, offered instead of protocol 5 until protocol 7. It started only when the operator

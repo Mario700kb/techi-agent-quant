@@ -1,6 +1,6 @@
 {
  "format": "techi-knowledge-register/1",
- "reviewed": "2026-12-30",
+ "reviewed": "2026-12-31",
  "records": [
   {
    "id": "scalping.p6-rules",
@@ -3837,6 +3837,50 @@
    ]
   },
   {
+   "id": "edge-discovery.reorientation",
+   "title": "What is still unmeasured, and what each question would need",
+   "family": "edge_discovery",
+   "class": "decision",
+   "status": "NOT_APPLICABLE",
+   "status_text": "No qualified candidate and no mechanism ready for a counted run. Bid and ask dynamics and economic surprise wait for data we do not have; quote velocity is closed as an entry; whether an agent knows the direction is being measured.",
+   "date": "2026-12-31",
+   "instrument": "XAUUSD",
+   "mechanism_terms": [
+    "agent_votes",
+    "momentum",
+    "news",
+    "order_flow"
+   ],
+   "limits": [
+    "A comparison of needs, cost and power: no price was read and no trial was used."
+   ],
+   "does_not_say": [
+    "A row that is not measured is neither shown nor excluded."
+   ],
+   "related": [
+    "scalping.t2-tick-burst",
+    "edge-discovery.economic-surprise",
+    "decision-intelligence.scorecard",
+    "edge-discovery.cycle-1"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_RESEARCH_REORIENTATION.md",
+     "section": null,
+     "quote": "no mechanism is ready for a counted run.",
+     "hash_of": "section",
+     "sha256": "798e15428e06b1d19da0f4cb29be157f796cbc0a5bd146e55aaf85aa42dc8bd5"
+    },
+    {
+     "path": "docs/phase-3/SF_RESEARCH_REORIENTATION.md",
+     "section": "2. The four main questions",
+     "quote": "**No** as an entry. As a reason not to trade it would need a strategy to protect, and there is none",
+     "hash_of": "section",
+     "sha256": "2bc517f245cb446f0b429a255bb0dc2717a4640e6ca87fb7dcb40ce94e491568"
+    }
+   ]
+  },
+  {
    "id": "scalping.t2-tick-burst",
    "title": "T2: what follows a burst of ticks inside 15 seconds?",
    "family": "scalping",
@@ -3885,6 +3929,42 @@
      "quote": "NO-GO in all 4 units, for continuation and for reversal.",
      "hash_of": "section",
      "sha256": "95c48a1b665e6078767ae80345d9414bdd2fc43c42067cd9debd911fe935f776"
+    }
+   ]
+  },
+  {
+   "id": "scalping.p7-technical-experiment",
+   "title": "Protocol 7: a technical experiment about the fill, not a strategy",
+   "family": "scalping",
+   "class": "specification",
+   "status": "NOT_APPLICABLE",
+   "status_text": "Protocol 7 has the rules of protocol 6 with one difference: an entry fills only at a tick from at least 0.25 s after the stored decision. It measures the quality of the fill and is no candidate. OD-57 stays.",
+   "date": "2026-12-31",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "live_tool": "get_scalping_status",
+   "limits": [
+    "Duration fixed beforehand: at least 10 sessions and 300 entries, at most 20 sessions or 45 calendar days.",
+    "No order is ever sent: real slippage, order time and rejections stay unknown."
+   ],
+   "does_not_say": [
+    "Whether it was activated: only the live tool knows.",
+    "Its profit or loss says nothing about an edge."
+   ],
+   "related": [
+    "scalping.closed-candle-studies",
+    "scalping.p6-paper"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SCALPING_TECHNICAL_CLOSURE.md",
+     "section": "2. P7: what it is, and OD-57",
+     "quote": "P7 is a technical experiment about the quality of the fill.",
+     "hash_of": "section",
+     "sha256": "f1bc51687c4d0b090b16cd357fd6c20877dfdcb9591827001444ca784dcaaea5"
     }
    ]
   }
