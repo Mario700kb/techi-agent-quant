@@ -5,29 +5,29 @@ What may still be researched stands apart in [SF_RESEARCH_REORIENTATION.md](SF_R
 
 | Part | State on 2026-12-31 |
 |---|---|
-| P6 | Running. Its end is prepared and waits for the operator's own stop |
-| P7 | Offered, **not activated**. If approved: a technical experiment about the fill, never a candidate strategy |
+| P6 | **Ended**: stopped by the operator on 2026-12-31 at 11:43 UTC, no position left open |
+| P7 | **Running** since 2026-12-31 11:50 UTC, activated by the operator ([record](../evidence/deploy/SCALPING_P7_ACTIVATION_2026-12-31.json)): a technical experiment about the fill, never a candidate strategy |
 | Pauses on `protect_commit` | Narrowed to the storage path below PostgreSQL; the host is the most likely place, not proven |
 | "positions are still being closed" | A wrong text, not a fault. Corrected, waits for the next API release |
-| Gateway | New image built and tested, not installed. Needs approval and the closed market |
+| Gateway | **Installed** on both terminals on 2026-12-31 at 11:47 and 11:48 UTC ([record](../evidence/deploy/GATEWAY_437a684d_2026-12-31.json)) |
 | Real market state | Installed on 2026-12-31 with v03.46.0-rc1 ([OD-66](DECISIONS.md#od-66)) |
 
 ## 1. P6: the end of the experiment
 
-P6 (`SQ-XAU-SCALP-PAPER-06`, sha256 `f5f5d38e…2c73`) runs since 2026-12-24 11:56 UTC. The operator's audit and the studies on history show no advantage; new variants of breakout, pullback and reversion with other parameters are not proposed.
+P6 (`SQ-XAU-SCALP-PAPER-06`, sha256 `f5f5d38e…2c73`) ran from 2026-12-24 11:56 to 2026-12-31 11:43 UTC. The operator's audit and the studies on history show no advantage; new variants of breakout, pullback and reversion with other parameters are not proposed.
 
-**What is kept.** Every position, event, day, quote used at a fill and protocol text is append-only and stays: nothing is deleted, recomputed or pooled with another protocol. Counts at 10:48 UTC on 2026-12-31, no money figure:
+**What is kept.** Every position, event, day, quote used at a fill and protocol text is append-only and stays: nothing is deleted, recomputed or pooled with another protocol. Counts after the stop, no money figure:
 
 | | |
 |---|---:|
-| Entries filled (one still open) | 223 |
-| Evidence reliable / inconclusive | 207 / 15 (6.8 %) |
+| Entries filled, all closed | 223 |
+| Evidence reliable / inconclusive | 208 / 15 (6.7 %) |
 | Filled at a quote from before the pass that decided | 67 (30 %) |
 | Filled earlier than 0.25 s after the start of that pass | 172 (77 %) |
 | Released before a fill | 8 (4 slow passes, 2 price ran away, 1 same price, 1 level lost) |
 | Entries in a full session (28, 29, 30 December) | 58, 61, 64 |
 
-**How it ends.** The operator presses **Stop** on the Scalping page, not Emergency Stop. New entries end at once, reserved entries are released, and an open position keeps its stop, target and time limit (15 minutes in P6's configuration; an exit needs a price). A stop is final for this activation. No script presses it; apart from the operator only the engine's own protections end the experiment (a violation, or 60 trading days).
+**How it ended.** The operator pressed **Stop** on the Scalping page, not Emergency Stop. No position was open and none was closed or changed for it. The stop is final for this activation.
 
 ## 2. P7: what it is, and OD-57
 
@@ -47,7 +47,7 @@ P6 (`SQ-XAU-SCALP-PAPER-06`, sha256 `f5f5d38e…2c73`) runs since 2026-12-24 11:
 | Verdict | When |
 |---|---|
 | FAIL | One entry with a quote that the broker made earlier than 0.25 s after the stored decision, or one halt because the stored state contradicts itself (the plan lists the six reasons). The engine refuses the first case itself: finding one means a defect |
-| PASS | No such case, both minima reached, and at most 10 % of the entries inconclusive (P6: 6.8 %), counted against reliable and inconclusive ones |
+| PASS | No such case, both minima reached, and at most 10 % of the entries inconclusive (P6: 6.7 %), counted against reliable and inconclusive ones |
 | INCONCLUSIVE | Everything else: an earlier stop, a halt for another reason (failed passes, the virtual account used up), or a change of engine, configuration or gateway. The plan names the files that count as the engine; any other release and every restart is no change |
 
 **Reported without a limit:** the time from the stored decision to the quote that filled (median, 95th percentile); the price from the signal's quote to the fill, in basis points and as a share of the risk, with a session as one draw; entries released or refused after the decision, by reason, slow passes apart.
@@ -55,7 +55,9 @@ The figures are in the stored positions and events; one read-only query is neede
 
 **What it cannot say:** real slippage, order time, rejections and partial fills, because no order of ours is ever sent and the 0.25 s are an assumption. The arrival time of the quote that filled is not stored: the engine checks it, the record cannot.
 
-**Recommendation:** P7 is worth its time only as the acceptance test of the finished engine. Without a candidate strategy nobody needs its cost figure yet, so leaving Scalping stopped after P6 is an equally sound choice.
+**Activated** by the operator on 2026-12-31 at 11:50 UTC with the protocol and the configuration of the plan. The stored reference is not the plan's sha256 but a free text; that the plan is older is shown by its commit ([record](../evidence/deploy/SCALPING_P7_ACTIVATION_2026-12-31.json)). The first session that can count is that of 2027-01-04.
+
+**Recommendation before the activation:** P7 is worth its time only as the acceptance test of the finished engine. Without a candidate strategy nobody needs its cost figure yet, so leaving Scalping stopped after P6 is an equally sound choice.
 
 ## 3. Why `protect_commit` is slow
 
@@ -107,11 +109,11 @@ The correction of [OD-65](DECISIONS.md#od-65): after a rewritten history, ticks 
 | | |
 |---|---|
 | Image | `sha256:42b2e61f…0903`, commit `437a684d`, built on the running image. Three source files differ, no dependency |
-| Now running on both terminals | `sha256:0ce6eab5…253b` |
+| Before, and the way back | `sha256:0ce6eab5…253b` |
 | Test of the image under Wine with a simulated terminal | passed. The real terminals are checked right after the installation, before and after compared |
 | Vulnerabilities | 0 critical, 21 high (by vulnerability and package), exactly those of the running image |
 | Installation script | The reviewed one with new names and window, for both terminals, and three corrections of the review. 38 checks on a simulated server, also a sick image, a dead terminal and open positions; 44 more for the procedure around it, which also catch ten deliberately wrong versions |
 | Restart | One terminal at a time, a few minutes each; back to the old image by itself when the new one does not come up. "Healthy" means that the gateway answers; whether the terminal is logged in is the acceptance's question |
-| Window | Market closed: 2026-12-31 22:00 to 2027-01-03 20:00 UTC |
+| Installed | 2026-12-31 with the market open, by the operator's own approval of that: `ea-scalping` 11:47, `primary` 11:48 UTC. One restart each; the ten checks of the acceptance passed on both. **Open:** the 15-minute check of the live ticks was cut off by a lost connection and is repeated after the market opens on 2027-01-03 |
 
 It is refused while Scalping holds a virtual position priced by that terminal. An open Intraday PAPER trade is named, not refused: with the market closed it has no price anyway. Risk, strategies, accounts, passwords and locks do not change.

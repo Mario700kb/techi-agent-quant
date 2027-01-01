@@ -37,6 +37,8 @@ current production state is the generated block in [docs/PROJECT_STATE.md](docs/
 - Operations that are not deployments (activations, host operations, storage cleanup) are recorded in the same folder,
   e.g. [the Scalping protocol 4 activation of 2026-12-22](docs/evidence/deploy/SCALPING_P4_ACTIVATION_2026-12-22.json),
   [the larger partition of the scalping terminal of 2026-12-24](docs/evidence/deploy/TERMINAL_EA_STORAGE_2026-12-24.json),
+  [the MT5 gateway `437a684d` on both terminals of 2026-12-31](docs/evidence/deploy/GATEWAY_437a684d_2026-12-31.json),
+  [the activation of Scalping protocol 7 as a technical experiment](docs/evidence/deploy/SCALPING_P7_ACTIVATION_2026-12-31.json),
   [the host outage and the terminal repair of 2026-12-28](docs/evidence/deploy/HOST_OUTAGE_2026-12-28.json).
 
 | Release | Date (UTC) | Commit | Migration | Scope | Approval | Record |

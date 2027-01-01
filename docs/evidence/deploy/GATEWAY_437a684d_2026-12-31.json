@@ -1,0 +1,17 @@
+{
+  "format": "techi-host-operation/1",
+  "operation": "MT5 gateway of commit 437a684d on both terminals (the correction of OD-65): ticks of one millisecond keep the terminal's order, a time limit loses no cancellation",
+  "approval": "operator, 2026-12-31 (chat): 'miratoj instalimin tani', then 'i miratoj instalimet tani te 2ja', in answer to the question about installing now, with the market open",
+  "image": "sha256:42b2e61f52ecd2382bf04c14a438e7cbcc7947cb46cca858c86c55cbf05a0903 (0 critical, 24 high matches, identical to the image before)",
+  "previous_image": "sha256:0ce6eab55d52aae4905dd8169ae5997511fb63c69d7b5f4e1a142cff7485253b",
+  "script_sha256": "4afbc3750df070bcc8c16dd2ae97a0332cbb7214283ed3c1cd764518c0711303",
+  "at": {
+    "ea-scalping (*****870)": "2026-12-31 11:46 to 11:47 UTC",
+    "primary (*****361)": "2026-12-31 11:47 to 11:48 UTC"
+  },
+  "before": "protocol 6 stopped by the operator, no open or reserved virtual position, no open Intraday PAPER trade, no analysis running",
+  "checks": "one restart per terminal, one after the other; the ten checks of the acceptance against the real terminal passed on both; recorded positions, accounts, settings, bindings and locks identical before and after; no other container changed; new quotes arrived at 11:49 UTC; only two expected warnings in the api",
+  "not_verified": "the 15-minute check of the live ticks: started on both terminals, cut off when the operator's computer lost its network, so there is no result. To be repeated when the market is open (from 2027-01-03 23:00 UTC)",
+  "rehearsal": "40 checks of the host script and 44 of the procedure on a simulated server, before the installation",
+  "rollback": "gateway_steps5.sh rollback <terminal>, on any day; during protocol 7 a rollback on ea-scalping is a change of the experiment"
+}

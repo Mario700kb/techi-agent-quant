@@ -1,0 +1,21 @@
+{
+  "format": "techi-activation-record/1",
+  "what": "Scalping protocol 7 (SQ-XAU-SCALP-PAPER-07) as the technical experiment of OD-67: the quality of the virtual fill, never a candidate strategy",
+  "activated_by": "the operator, on the Scalping page with password and code",
+  "activated_at": "2026-12-31T11:50:09Z",
+  "experiment": "4e0b681b",
+  "terminal": "ea-scalping, Raw Spread, *****870",
+  "protocol_sha256": "d645bca1888badd9c47d098e46016d564f51efe442f621e9991ff697fbfe3871",
+  "config_sha256": "5f1f594c45100baca3f20c0205ddf5ed57c57dff5a4e279c787722b1cfa006b2 (that of protocol 6, as planned)",
+  "plan": {
+    "file": "docs/evidence/scalping-p7/PLAN.json",
+    "sha256": "76f24d776a17453940f995962c2b1cd5cfb633442adc0119e94eb017a0330a77",
+    "committed": "2026-12-31 in 6ab3fecb, pushed 11:06 UTC, 44 minutes before the activation"
+  },
+  "deviation": "The plan asks for its sha256 as the data-use reference. The stored reference is 'aktivizo p7'; it cannot be changed afterwards. That the criteria are older than the experiment is shown by the commit and its push, not by the stored reference. No criterion changes.",
+  "before_the_start": {
+    "protocol 6 stopped, no position": "yes, 11:43:34 UTC",
+    "gateway installed and accepted": "yes, 11:47 UTC on this terminal; the check of its live ticks was still running at the activation"
+  },
+  "counting": "entries count from the activation. The session of 2026-12-31 is a holiday session and does not count; the first one that can count is that of Monday 2027-01-04. Latest end: the close of session 20, or 2027-02-14"
+}
