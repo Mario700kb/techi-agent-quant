@@ -38,7 +38,8 @@ SOURCES: Final[dict[str, dict[str, Any]]] = {
                        "2026-12-08 15:16 CST for 2026-12-07)",
         "availability_rule": "next_business_day_23utc",
         "revisions": "unrevised in practice (constant-maturity yields); vintages kept for audit",
-        "licence": "Federal Reserve Board data, public; FRED terms of use (attribution)",
+        "licence": "NOT cleared for storage: the FRED terms of use (read 2027-01-01) forbid to store, cache or archive "
+                   "FRED content without written consent; the same figures need another lawful source",
         "staleness_business_days": 3,
         "status": "disabled",
         "reason": "point-in-time semantics VERIFIED keyless via ALFRED vintages (next-business-day availability, 0 "
@@ -49,7 +50,8 @@ SOURCES: Final[dict[str, dict[str, Any]]] = {
         "frequency": "daily (US business days)", "unit": "percent",
         "publication": "as fred_dgs10", "availability_rule": "next_business_day_23utc",
         "revisions": "unrevised in practice; vintages kept for audit",
-        "licence": "Federal Reserve Board data, public; FRED terms of use (attribution)",
+        "licence": "NOT cleared for storage: the FRED terms of use (read 2027-01-01) forbid to store, cache or archive "
+                   "FRED content without written consent; the same figures need another lawful source",
         "staleness_business_days": 3, "status": "disabled",
         "reason": "as fred_dgs10"},
     "cboe_vix_close": {
@@ -127,9 +129,12 @@ def _next_business_day(d: date, holidays: frozenset[date]) -> date:
     return n
 
 
-def available_at(rule: str, observed: date, *, holidays: frozenset[date] = frozenset()) -> datetime:
-    """The conservative earliest UTC instant an observation of ``observed`` is known under ``rule``."""
+def available_at(rule: str, observed: date, *, holidays: frozenset[date] | None = None) -> datetime:
+    """The conservative earliest UTC instant an observation of ``observed`` is known under ``rule``. A business-day rule
+    needs the holiday list: without one, a value would count as known on a day on which nothing is published."""
     if rule == "next_business_day_23utc":
+        if holidays is None:
+            raise ValueError("the business-day rule needs the publisher's holidays")
         # ALFRED-verified (2026-12-14): day d's H.15 value is in the vintage of the next US business day; FRED posts
         # it mid-afternoon Central time (about 20:15-21:15 UTC); 23:00 UTC covers EST and EDT with margin
         return datetime.combine(_next_business_day(observed, holidays), time(23, 0), tzinfo=UTC)
@@ -147,26 +152,35 @@ class Observation:
 
 
 def observations(rule: str, rows: Sequence[tuple[date, float | None]], *,
-                 holidays: frozenset[date] = frozenset()) -> list[Observation]:  # fmt: skip
-    """Point-in-time observations of a daily series (a missing value is dropped, never filled)."""
+                 holidays: frozenset[date] | None = None) -> list[Observation]:  # fmt: skip
+    """Point-in-time observations of an unrevised daily series (a missing value is dropped, never filled). A date given twice
+    is refused: a rule knows one publication time only, so a revision would count as known from the first one."""
+    days = [d for d, v in rows if v is not None]
+    if len(set(days)) != len(days):
+        raise ValueError("a date is given twice: a revised series needs its vintages")
     out = [Observation(d, available_at(rule, d, holidays=holidays), float(v)) for d, v in rows if v is not None]
     out.sort(key=lambda o: (o.available_at, o.observed))
     return out
 
 
 def align(decisions: Sequence[datetime], obs: Sequence[Observation], *, staleness: timedelta) -> list[float | None]:
-    """The value known at each decision time (as-of join on ``available_at``; ``None`` before the first publication or
-    when the newest known observation was published more than ``staleness`` earlier). Decisions must be aware."""
+    """The value known at each decision time: of everything published by then, the NEWEST observation (and its latest
+    published figure); a late or revised older figure never replaces a newer one. ``None`` before the first publication or
+    when that figure was published more than ``staleness`` earlier (a revision counts as published anew: the age of the
+    observed day is the caller's to limit). Two figures of one day published at one time are refused. Decisions must be aware."""
     if any(t.tzinfo is None for t in decisions):
         raise ValueError("decision times must be timezone-aware (UTC)")
-    times = [o.available_at for o in obs]
+    ordered = sorted(set(obs), key=lambda o: (o.available_at, o.observed))
+    if len({(o.available_at, o.observed) for o in ordered}) != len(ordered):
+        raise ValueError("two figures of one day with one publication time")
+    times = [o.available_at for o in ordered]
+    newest: list[Observation] = []
+    for o in ordered:
+        newest.append(o if not newest or o.observed >= newest[-1].observed else newest[-1])
     out: list[float | None] = []
     for t in decisions:
         i = bisect.bisect_right(times, t) - 1
-        if i < 0:
-            out.append(None)
-            continue
-        out.append(obs[i].value if t - obs[i].available_at <= staleness else None)
+        out.append(newest[i].value if i >= 0 and t - newest[i].available_at <= staleness else None)
     return out
 
 

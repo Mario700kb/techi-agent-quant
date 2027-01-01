@@ -244,14 +244,15 @@ def test_selection_v1_is_unchanged_and_v2_uses_parsimony_as_secondary() -> None:
 # --------------------------------------------------------------------------- P2: point-in-time alignment
 def test_daily_values_are_known_only_after_publication() -> None:
     fri = date(2024, 3, 1)  # a Friday: published Monday (23:00 UTC, the ALFRED-verified next-business-day rule)
-    assert ext.available_at("next_business_day_23utc", fri) == datetime(2024, 3, 4, 23, 0, tzinfo=UTC)
+    none = frozenset[date]()
+    assert ext.available_at("next_business_day_23utc", fri, holidays=none) == datetime(2024, 3, 4, 23, 0, tzinfo=UTC)
     assert ext.available_at("next_business_day_23utc", date(2024, 3, 4),
                             holidays=frozenset({date(2024, 3, 5)})) == datetime(2024, 3, 6, 23, tzinfo=UTC)  # fmt: skip
     # DST-aware close + 1 h: 22:15 UTC in winter, 21:15 UTC in summer
     assert ext.available_at("same_day_close_plus_1h", date(2024, 1, 10)).hour == 22
     assert ext.available_at("same_day_close_plus_1h", date(2024, 7, 10)).hour == 21
     obs = ext.observations("next_business_day_23utc", [(date(2024, 3, 1), 4.2), (date(2024, 3, 4), None),
-                                                      (date(2024, 3, 5), 4.3)])  # fmt: skip
+                                                      (date(2024, 3, 5), 4.3)], holidays=none)  # fmt: skip
     decisions = [datetime(2024, 3, 4, 21, tzinfo=UTC), datetime(2024, 3, 4, 23, tzinfo=UTC),
                  datetime(2024, 3, 6, 23, tzinfo=UTC), datetime(2024, 3, 20, tzinfo=UTC)]  # fmt: skip
     assert ext.align(decisions, obs, staleness=timedelta(days=5)) == [None, 4.2, 4.3, None]  # stale -> None
@@ -259,8 +260,36 @@ def test_daily_values_are_known_only_after_publication() -> None:
         ext.align([datetime(2024, 3, 4)], obs, staleness=timedelta(days=1))
 
 
+def test_a_business_day_rule_without_holidays_is_refused() -> None:
+    july3 = date(2024, 7, 3)  # published on 5 July: nothing is published on the 4th
+    with pytest.raises(ValueError, match="holidays"):
+        ext.available_at("next_business_day_23utc", july3)
+    with pytest.raises(ValueError, match="holidays"):
+        ext.observations("next_business_day_23utc", [(july3, 1.0)])
+    assert ext.available_at("next_business_day_23utc", july3, holidays=frozenset({date(2024, 7, 4)})).date() == date(2024, 7, 5)
+
+
+def test_a_late_older_figure_never_replaces_a_newer_one() -> None:
+    def at(day: int) -> datetime:
+        return datetime(2024, 1, day, 23, tzinfo=UTC)
+
+    newer, late = ext.Observation(date(2024, 1, 9), at(12), 100.0), ext.Observation(date(2024, 1, 2), at(15), -5.0)
+    revised = ext.Observation(date(2024, 1, 9), at(17), 101.0)
+    week = timedelta(days=7)
+    for obs in ([newer, late, revised], [revised, late, newer]):  # the order given does not matter
+        assert ext.align([at(11), at(13), at(16), at(18)], obs, staleness=week) == [None, 100.0, 100.0, 101.0]
+    clash = ext.Observation(date(2024, 1, 9), at(12), 99.0)
+    with pytest.raises(ValueError, match="one publication time"):
+        ext.align([at(13)], [newer, clash], staleness=week)
+    assert ext.align([at(13)], [newer, newer], staleness=week) == [100.0]  # the same figure twice is no conflict
+    with pytest.raises(ValueError, match="given twice"):  # a revision under a rule would be known from the first publication
+        ext.observations("same_day_close_plus_1h", [(date(2024, 1, 9), 1.0), (date(2024, 1, 9), 2.0)])
+    assert ext.align([at(20)], [newer, late], staleness=week) == [None]  # the late figure does not renew the newer one
+
+
 def test_manifest_is_deterministic_and_unaccepted_sources_stay_disabled() -> None:
-    obs = ext.observations("next_business_day_23utc", [(date(2024, 3, 1), 4.2), (date(2024, 3, 5), 4.3)])
+    obs = ext.observations("next_business_day_23utc", [(date(2024, 3, 1), 4.2), (date(2024, 3, 5), 4.3)],
+                           holidays=frozenset())
     at = datetime(2026, 12, 14, tzinfo=UTC)
     a = ext.manifest("fred_dgs10", obs, retrieved_at=at, origin="fixture")
     assert a == ext.manifest("fred_dgs10", obs, retrieved_at=at, origin="fixture") and a["rows"] == 2
