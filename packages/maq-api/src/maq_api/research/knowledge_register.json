@@ -1,6 +1,6 @@
 {
  "format": "techi-knowledge-register/1",
- "reviewed": "2026-12-31",
+ "reviewed": "2027-01-01",
  "records": [
   {
    "id": "scalping.p6-rules",
@@ -3965,6 +3965,88 @@
      "quote": "P7 is a technical experiment about the quality of the fill.",
      "hash_of": "section",
      "sha256": "7aead0496354a50a1e9027639d10f8949db387231ea7f85edb4eee712f9f68fa"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.cycle-3",
+   "title": "Cycle 3: 26 ideas, other information and longer histories",
+   "family": "edge_discovery",
+   "class": "decision",
+   "status": "NOT_APPLICABLE",
+   "status_text": "No qualified candidate and no idea ready for a counted run. Slow trend on gold and the Shanghai premium wait for data; 24 ideas are refused because they are too small, too rare, reversed or not reproducible. Large forecasting models, regimes, exits, positions of speculators and macro figures are among them.",
+   "date": "2027-01-01",
+   "instrument": "XAUUSD",
+   "mechanism_terms": [
+    "calendar",
+    "cross_market",
+    "momentum",
+    "news",
+    "session_time",
+    "trend_following"
+   ],
+   "limits": [
+    "Literature and public records only: no price was read and no trial was used.",
+    "Standard deviations behind the visible effects are assumptions or come from the source."
+   ],
+   "does_not_say": [
+    "A refused idea is not disproved: it is too small or too rare for what we pay and can show."
+   ],
+   "related": [
+    "edge-discovery.cycle-1",
+    "edge-discovery.reorientation",
+    "multi-asset.trend-h4-d1",
+    "decision-intelligence.scorecard"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_3.md",
+     "section": null,
+     "quote": "None of 26 ideas is ready for a counted run.",
+     "hash_of": "section",
+     "sha256": "b47b39853fb80b0ed8a0b379e9563fad0f6942b1ce60b4827a6b558432463ba4"
+    },
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_3.md",
+     "section": "6. What follows",
+     "quote": "A fourth cycle needs a new fact first",
+     "hash_of": "section",
+     "sha256": "a50aa782b944759570c40f72596835ca6a04a762901300a314000ea8099e2d26"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.gold-settlement-momentum",
+   "title": "Gold in the last half hour before the COMEX settlement",
+   "family": "edge_discovery",
+   "class": "untested_hypothesis",
+   "status": "NOT_MEASURED",
+   "status_text": "Not measured: the published effect of about 0.8 to 0.9 bp a day before costs is below our cost of 2.1 bp and more.",
+   "reason_class": "not_measured",
+   "date": "2027-01-01",
+   "instrument": "XAUUSD",
+   "timeframes": [],
+   "mechanism_terms": [
+    "momentum",
+    "session_time"
+   ],
+   "limits": [
+    "Published sample 1984 to 2020, without costs."
+   ],
+   "does_not_say": [
+    "It is not a NO-GO: no price was used for or against it."
+   ],
+   "related": [
+    "edge-discovery.cycle-3",
+    "edge-discovery.us-close-hedging"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_3.md",
+     "section": "2. The ideas closest to a test",
+     "quote": "About 0.8 to 0.9 bp a day before costs",
+     "hash_of": "section",
+     "sha256": "6e903d6a40bd8cdd30fd9a9484d064b79ce45818ec8b582d76c153a883d6d452"
     }
    ]
   }

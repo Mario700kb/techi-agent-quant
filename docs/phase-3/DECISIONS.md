@@ -1170,6 +1170,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-61 | P1 | First improvement cycle: the five recommendations of the assistant, audited and followed to a measurement | OD-60, OD-02 | **DECIDED 2026-12-29** (operator): one package, no change of risk, strategies, P1-2, the protected period or OD-07; installed the same day with v03.42.0-rc1 after the operator's separate approval; [details](#od-61) |
 | OD-62 | P2 | Research intelligence, cycle 1: data inventory, L1 to L4, MFE/MAE, evidence first | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-29** (operator): developed in LAB; no historical run, collection or purchase; installed the same day (UTC) with v03.43.0-rc1 after the operator's separate approval; [details](#od-62) |
 | OD-63 | P2 | Research access of the assistant (grouped reading, limit of tool calls) and a map of economic feasibility | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-30** (operator): part A installed the same day with v03.44.0-rc1; the map ran once as approved, a diagnosis; [details](#od-63) |
+| OD-68 | P2 | Edge discovery, cycle 3: other information and longer histories | OD-57, OD-64, OD-67 (all stay) | **DIRECTED 2027-01-01** (operator): research in LAB, no change of production. Result: no qualified candidate, nothing to run; [details](#od-68) |
 | OD-67 | P1 | Scalping: end of experiment P6, P7 as a technical experiment only, technical closure and research reorientation | OD-57 (stays), OD-65, OD-66 | **DIRECTED 2026-12-31** (operator): no new variants of breakout, pullback and reversion; documents, tests and packages. P6 stopped and the gateway installed on 2026-12-31. P7 activated by the operator the same day; [details](#od-67) |
 | OD-66 | P1 | Scalping PAPER: the real state of the market instead of a list of holiday dates | OD-52, OD-65 | **DECIDED 2026-12-31** (operator): built for protocols 4 to 7, installed 2026-12-31 with v03.46.0-rc1; [details](#od-66) |
 | OD-65 | P1 | Scalping PAPER: no entry at a price from before the decision (protocol 7), and three corrections of the data chain | OD-52, OD-64 | **DECIDED 2026-12-30** (operator: correct them before the final release); protocol 7 starts only with the operator's activation; [details](#od-65) |
@@ -1940,6 +1941,16 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Built:** [AI_ASSISTANT.md](AI_ASSISTANT.md).
 - **The provider route** was open here and is decided in [OD-59](#od-59).
 - **Installed on 2026-12-28** with [v03.40.0-rc1](../evidence/deploy/V03400_RC1_DEPLOYMENT.json). **Open:** the review of the Figma states.
+
+<a id="od-68"></a>
+### OD-68 · [P2] Edge discovery, cycle 3: other information and longer histories (2027-01-01)
+
+- **Operator directive (2027-01-01, written):** a weekend for strategies, not for infrastructure. Really new mechanisms only, a full card for every idea, the existing tools, an independent validator, one report. No change of production, P7, Intraday, OD-07 or risk; no quarantine, no purchase, no closed mechanism without new information.
+- **Result:** 26 ideas from the literature, MQL5, public records and a part of GitHub (that search was cut short). **No qualified candidate and none ready for a counted run** ([SF_EDGE_DISCOVERY_3.md](SF_EDGE_DISCOVERY_3.md)). Two wait for data (slow trend on gold, Shanghai premium), 24 are refused. No price was read, no trial used, no plan sealed.
+- **The tools suffice:** an outside series can go from a sealed plan to a verdict with one script on the pattern of T2. No module was built.
+- **Corrected:** two faults in the unused reader of outside series (a late old figure replaced a newer one; without holidays a figure from the day before one counted as known a day early), and the register of sources: the terms of FRED forbid to store its content. No recorded result is touched.
+- **Open for the operator, both free, neither needed for anything that runs:** ask the broker for the swap rates of past dates; ask the Bank of England in writing whether its daily gold series of 1979 to 2017 may be stored and used for private automated research.
+- **No cycle 4** before a new fact: a positive answer to one of the letters, a published effect above our cost, or a verdict of the scorecard.
 
 <a id="od-67"></a>
 ### OD-67 · [P1] Scalping: end of P6, what P7 is, technical closure, research reorientation (2026-12-31)
