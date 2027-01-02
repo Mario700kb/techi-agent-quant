@@ -4270,6 +4270,132 @@
      "sha256": "684c5b6a8d445863f8e72165def736d0f967c85903fbd8e222a70180282173e5"
     }
    ]
+  },
+  {
+   "id": "edge-discovery.adaptive-intelligence",
+   "title": "Adaptive market intelligence: international research, audit and plan",
+   "family": "edge_discovery",
+   "class": "decision",
+   "status": "NOT_APPLICABLE",
+   "status_text": "No qualified candidate and no hypothesis ready for a frozen plan. No source read shows an effect on gold that is dated in real time, larger than our cost and confirmed out of sample. The adaptive chain can be had by connecting what exists; no development is P0 and no purchase is justified today.",
+   "date": "2027-01-02",
+   "instrument": "XAUUSD",
+   "mechanism_terms": [
+    "agent_votes",
+    "calendar",
+    "cross_market",
+    "news",
+    "order_flow"
+   ],
+   "limits": [
+    "Literature, public pages and code only: no price was read and no trial was used.",
+    "The validator is another session of the same kind of model and may share blind spots."
+   ],
+   "does_not_say": [
+    "It does not prove that no advantage exists.",
+    "Nothing in its roadmap is approved."
+   ],
+   "related": [
+    "edge-discovery.cycle-3",
+    "research-method.study-inventory",
+    "decision-intelligence.scorecard"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_ADAPTIVE_MARKET_INTELLIGENCE_RESEARCH.md",
+     "section": "1. Executive Summary",
+     "quote": "This does not prove that no advantage exists.",
+     "hash_of": "section",
+     "sha256": "bda3a4c0e2d4c9827f2def51b180d5c9ce86e310f6a6bb579de85de6e47652b8"
+    },
+    {
+     "path": "docs/phase-3/SF_ADAPTIVE_MARKET_INTELLIGENCE_RESEARCH.md",
+     "section": "13. Development Roadmap",
+     "quote": "Nothing is to be developed.",
+     "hash_of": "section",
+     "sha256": "da2c15c50ab037b86c0628208da62431eaaf784722c0d6168d4de38faa28b73a"
+    },
+    {
+     "path": "docs/phase-3/SF_ADAPTIVE_MARKET_INTELLIGENCE_RESEARCH.md",
+     "section": "15. Operator Decisions",
+     "quote": "Nothing below is approved by this document.",
+     "hash_of": "section",
+     "sha256": "51251134d02cdfd8c01294beaeb8979ff14fb148005c6ed2fd65f184c3b23030"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.drift-burst-reversal",
+   "title": "Reversal of gold after a drift burst",
+   "family": "edge_discovery",
+   "class": "untested_hypothesis",
+   "status": "NOT_MEASURED",
+   "status_text": "Published for gold futures, never tested here. Its events are dated at the peak, which is known only afterwards; on random prices that dating alone gives a similar reversal, and none is left at the first crossing. No trial is recommended.",
+   "reason_class": "not_measured",
+   "date": "2027-01-02",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "mechanism_terms": [
+    "mean_reversion",
+    "exhaustion"
+   ],
+   "limits": [
+    "How much of the published reversal is real is unknown."
+   ],
+   "does_not_say": [
+    "It is not a NO-GO: nothing was measured on gold."
+   ],
+   "related": [
+    "edge-discovery.adaptive-intelligence"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_ADAPTIVE_MARKET_INTELLIGENCE_RESEARCH.md",
+     "section": "7. ProScalping Findings",
+     "quote": "dated at the first crossing nothing is left",
+     "hash_of": "section",
+     "sha256": "0021ece6454ff492ad96896b10458e67fc71f3fbaf25f09f4a3c8c368ef922ca"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.abnormal-day-continuation",
+   "title": "Gold goes on in the direction of an abnormal day",
+   "family": "edge_discovery",
+   "class": "untested_hypothesis",
+   "status": "NOT_MEASURED",
+   "status_text": "Published without costs, never tested here. The published test appears to pick its days with the finished day; random numbers then earn about half or more of the published profit and an honest entry earns nothing. The result is no evidence; the idea itself is not shown.",
+   "reason_class": "not_measured",
+   "date": "2027-01-02",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "H1"
+   ],
+   "mechanism_terms": [
+    "momentum",
+    "volatility_expansion"
+   ],
+   "limits": [
+    "The use of the finished day is strongly implied by the paper, not stated."
+   ],
+   "does_not_say": [
+    "It is not a NO-GO: no price was read."
+   ],
+   "related": [
+    "edge-discovery.adaptive-intelligence"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_ADAPTIVE_MARKET_INTELLIGENCE_RESEARCH.md",
+     "section": "8. Smart Intraday Findings",
+     "quote": "the finished day picks the day",
+     "hash_of": "section",
+     "sha256": "b620eec0c17d573bcb0c8dc6e3c6ac6f992e1bd1fd328f0fe5a2efad02b1991b"
+    }
+   ]
   }
  ]
 }

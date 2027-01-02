@@ -1944,6 +1944,17 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **The provider route** was open here and is decided in [OD-59](#od-59).
 - **Installed on 2026-12-28** with [v03.40.0-rc1](../evidence/deploy/V03400_RC1_DEPLOYMENT.json). **Open:** the review of the Figma states.
 
+<a id="od-71"></a>
+### OD-71 · [P1] Adaptive market intelligence: international research and plan (2027-01-02)
+
+- **Operator directive (2027-01-02, written):** a deep international research, an audit of the platform and a feasibility study for an adaptive trading system, with ProScalping and Smart Intraday as its two aims. Research and planning only. It replaces, for this one piece of work, the sentence of OD-68 "no cycle 4 before a new fact". Not allowed: installation, restarts, any change of the terminals, P7, Intraday, Fusion, OD-07 or risk, DEMO or REAL, a new backtest, protected periods, quarantined data, purchases, paid APIs, optimisation on PAPER results, lower gates, changed verdicts, new engines.
+- **Result** ([SF_ADAPTIVE_MARKET_INTELLIGENCE_RESEARCH.md](SF_ADAPTIVE_MARKET_INTELLIGENCE_RESEARCH.md)): **no qualified candidate and no hypothesis ready for a frozen plan.** No source read shows an effect on gold that is at once dated with information known at the time, larger than our cost, and confirmed out of sample. This does not prove that no advantage exists. No development is P0 and no purchase is justified today.
+- **Platform:** the adaptive chain can be had by connecting what exists. The one missing link, the expected net edge of a decision, waits for a forecast of proven value. Eight of the ten steps of controlled learning exist.
+- **Gap found:** the code checks 8 weeks and 100 trades before DEMO eligibility, not whether PAPER made or lost money. It harms nobody today (no candidate, locks closed) and must be closed before the first candidate.
+- **Independent check:** a validator rebuilt the decisive figures with its own code and asked for 17 corrections, all made ([evidence](../evidence/adaptive-intelligence/README.md)).
+- **Open for the operator** ([section 15](SF_ADAPTIVE_MARKET_INTELLIGENCE_RESEARCH.md#15-operator-decisions)): a small LAB plan sheet that runs every event rule on random walks first; that check as a rule for new LAB studies; the free letters; gold of 1987 to 2009 kept unread for one later confirmation; the forward PAPER check with the first candidate; the proposal of OD-67 about session 130; gold only or more markets, after the scorecard.
+- **Unchanged:** every verdict, gate, count, protocol, model, weight and prompt; decisions B to E of OD-70 stay not approved. No price was read, no trial used, nothing bought, nobody written to.
+
 <a id="od-70"></a>
 ### OD-70 · [P1] Research method 3 (2027-01-02)
 

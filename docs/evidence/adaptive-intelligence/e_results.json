@@ -1,0 +1,157 @@
+{
+ "ic": {
+  "0.03": {
+   "1h always, 23 a day": {
+    "gross": 0.48,
+    "net": -1.62,
+    "SR": -6.17
+   },
+   "1h only when forecast > cost": {
+    "share_pct": 0.05,
+    "trades_year": 3,
+    "net": 0.15,
+    "SR": 0.01
+   },
+   "1d always": {
+    "gross": 2.39,
+    "net": 0.29,
+    "SR": 0.05
+   },
+   "1d only when forecast > cost": {
+    "share_pct": 48.39,
+    "trades_year": 122,
+    "net": 1.77,
+    "SR": 0.2
+   }
+  },
+  "0.05": {
+   "1h always, 23 a day": {
+    "gross": 0.8,
+    "net": -1.3,
+    "SR": -4.96
+   },
+   "1h only when forecast > cost": {
+    "share_pct": 3.57,
+    "trades_year": 207,
+    "net": 0.36,
+    "SR": 0.26
+   },
+   "1d always": {
+    "gross": 3.99,
+    "net": 1.89,
+    "SR": 0.3
+   },
+   "1d only when forecast > cost": {
+    "share_pct": 67.45,
+    "trades_year": 170,
+    "net": 3.32,
+    "SR": 0.43
+   }
+  },
+  "0.08": {
+   "1h always, 23 a day": {
+    "gross": 1.28,
+    "net": -0.82,
+    "SR": -3.13
+   },
+   "1h only when forecast > cost": {
+    "share_pct": 18.94,
+    "trades_year": 1097,
+    "net": 0.75,
+    "SR": 1.24
+   },
+   "1d always": {
+    "gross": 6.38,
+    "net": 4.28,
+    "SR": 0.68
+   },
+   "1d only when forecast > cost": {
+    "share_pct": 79.29,
+    "trades_year": 200,
+    "net": 5.68,
+    "SR": 0.8
+   }
+  },
+  "0.1": {
+   "1h always, 23 a day": {
+    "gross": 1.6,
+    "net": -0.5,
+    "SR": -1.92
+   },
+   "1h only when forecast > cost": {
+    "share_pct": 29.37,
+    "trades_year": 1702,
+    "net": 1.03,
+    "SR": 2.13
+   },
+   "1d always": {
+    "gross": 7.98,
+    "net": 5.88,
+    "SR": 0.93
+   },
+   "1d only when forecast > cost": {
+    "share_pct": 83.37,
+    "trades_year": 210,
+    "net": 7.26,
+    "SR": 1.05
+   }
+  },
+  "0.13": {
+   "1h always, 23 a day": {
+    "gross": 2.07,
+    "net": -0.03,
+    "SR": -0.1
+   },
+   "1h only when forecast > cost": {
+    "share_pct": 41.93,
+    "trades_year": 2430,
+    "net": 1.47,
+    "SR": 3.63
+   },
+   "1d always": {
+    "gross": 10.37,
+    "net": 8.27,
+    "SR": 1.31
+   },
+   "1d only when forecast > cost": {
+    "share_pct": 87.17,
+    "trades_year": 220,
+    "net": 9.65,
+    "SR": 1.43
+   }
+  }
+ },
+ "breakeven_1h": {
+  "IC": 0.132,
+  "hit_pct": 54.2
+ },
+ "IC_to_pay_2.1bp": {
+  "H1 sd22": 0.12,
+  "H4 sd45": 0.058
+ },
+ "fitting": {
+  "best": 0.0378,
+  "equal_known_signs": 0.0378,
+  "one_signal": 0.02,
+  "925": {
+   "fitted": 0.0125,
+   "signs_from_data": 0.0211,
+   "ridge": 0.0213
+  },
+  "3000": {
+   "fitted": 0.0207,
+   "signs_from_data": 0.0314,
+   "ridge": 0.0289
+  },
+  "10000": {
+   "fitted": 0.0294,
+   "signs_from_data": 0.0371,
+   "ridge": 0.033
+  },
+  "33000": {
+   "fitted": 0.0346,
+   "signs_from_data": 0.0378,
+   "ridge": 0.0354
+  }
+ }
+}

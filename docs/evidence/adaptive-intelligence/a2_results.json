@@ -1,0 +1,42 @@
+{
+ "flat/tables hours": {
+  "up_bp": 52.3,
+  "up_win": 82.1,
+  "down_bp": 73.6,
+  "down_win": 86.7,
+  "both_bp": 62.9,
+  "both_win": 84.4
+ },
+ "flat/text hours": {
+  "up_bp": 73.3,
+  "up_win": 86.8,
+  "down_bp": 52.9,
+  "down_win": 82.2,
+  "both_bp": 63.1,
+  "both_win": 84.5
+ },
+ "peak/tables hours": {
+  "up_bp": 28.8,
+  "up_win": 73.9,
+  "down_bp": 66.3,
+  "down_win": 85.1,
+  "both_bp": 47.5,
+  "both_win": 79.5
+ },
+ "peak/text hours": {
+  "up_bp": 66.9,
+  "up_win": 85.3,
+  "down_bp": 28.7,
+  "down_win": 74.1,
+  "both_bp": 47.9,
+  "both_win": 79.7
+ },
+ "published": {
+  "up_bp": 70,
+  "up_win": 86,
+  "down_bp": 105,
+  "down_win": 72,
+  "both_bp": 89.5,
+  "both_win": 78.2
+ }
+}
