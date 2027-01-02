@@ -117,3 +117,12 @@ Read in the paper itself, mostly in parts, unless noted; "page reader" means a t
 14. [Spreads on the broker's page](https://ic.com/global/en/trading-pricing/spreads)
 
 Some public pages report results that reach into the protected period (from 2026-08-10). None of those figures was used to choose anything.
+
+## 8. Corrections of 2027-01-02
+
+From the [audit of the research method](SF_RESEARCH_METHODOLOGY_AUDIT.md#9-myfxbook-and-the-sources-left-open); no verdict above changes.
+
+* **Slow trend:** the abstract of the published version of source 1 calls its results not robust to data snooping. The support is weaker than section 2 says.
+* **Positions of speculators:** more than half of the effect comes after the publication, about 15 bp a side in six days, not 8 (version of December 2016). The refusal rests on the missing figure for gold and on the small number of weeks.
+* **Public records:** accounts that trade gold only and were monitored for more than three years exist (their totals reach into the protected period). None of them states a rule that could be tested.
+* **The threshold of about 2** is the ratio that passes half of the time, and a lower bound.

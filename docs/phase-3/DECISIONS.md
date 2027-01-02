@@ -1171,6 +1171,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-62 | P2 | Research intelligence, cycle 1: data inventory, L1 to L4, MFE/MAE, evidence first | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-29** (operator): developed in LAB; no historical run, collection or purchase; installed the same day (UTC) with v03.43.0-rc1 after the operator's separate approval; [details](#od-62) |
 | OD-63 | P2 | Research access of the assistant (grouped reading, limit of tool calls) and a map of economic feasibility | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-30** (operator): part A installed the same day with v03.44.0-rc1; the map ran once as approved, a diagnosis; [details](#od-63) |
 | OD-68 | P2 | Edge discovery, cycle 3: other information and longer histories | OD-57, OD-64, OD-67 (all stay) | **DIRECTED 2027-01-01** (operator): research in LAB, no change of production. Result: no qualified candidate, nothing to run; [details](#od-68) |
+| OD-69 | P1 | Audit of the research method | OD-17, OD-39, OD-40, OD-DATA-4, OD-68 (all stay) | **DIRECTED 2027-01-02** (operator): an audit, no change of criteria, no trial, no purchase. Four proposals wait for the operator; [details](#od-69) |
 | OD-67 | P1 | Scalping: end of experiment P6, P7 as a technical experiment only, technical closure and research reorientation | OD-57 (stays), OD-65, OD-66 | **DIRECTED 2026-12-31** (operator): no new variants of breakout, pullback and reversion; documents, tests and packages. P6 stopped and the gateway installed on 2026-12-31. P7 activated by the operator the same day; [details](#od-67) |
 | OD-66 | P1 | Scalping PAPER: the real state of the market instead of a list of holiday dates | OD-52, OD-65 | **DECIDED 2026-12-31** (operator): built for protocols 4 to 7, installed 2026-12-31 with v03.46.0-rc1; [details](#od-66) |
 | OD-65 | P1 | Scalping PAPER: no entry at a price from before the decision (protocol 7), and three corrections of the data chain | OD-52, OD-64 | **DECIDED 2026-12-30** (operator: correct them before the final release); protocol 7 starts only with the operator's activation; [details](#od-65) |
@@ -1941,6 +1942,16 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Built:** [AI_ASSISTANT.md](AI_ASSISTANT.md).
 - **The provider route** was open here and is decided in [OD-59](#od-59).
 - **Installed on 2026-12-28** with [v03.40.0-rc1](../evidence/deploy/V03400_RC1_DEPLOYMENT.json). **Open:** the review of the Figma states.
+
+<a id="od-69"></a>
+### OD-69 · [P1] Audit of the research method (2027-01-02)
+
+- **Operator directive (2027-01-02, written):** no further general search and no new modules. An independent audit of the method itself, a plan for the missing data, and the sources cycle 3 could not open. No change of production, P7, Intraday, risk, OD-07 or the criteria; no purchase, no historical trial; no old result judged again. Any other method is tested on synthetic data first.
+- **Result** ([SF_RESEARCH_METHODOLOGY_AUDIT.md](SF_RESEARCH_METHODOLOGY_AUDIT.md)): the method protects well against false discoveries and almost never finds or confirms a yearly Sharpe ratio of 0.5 to 1.0. G4 is calculated as written; "about 2" is the ratio that passes half of the time, with 0.02 % false alarms for the whole programme. The frozen confirmation on 2022-2023 charges the whole search a second time and passes a true 2.0 in under 1 % of the cases. Some recorded NO-GO mean "not shown".
+- **What holds on a history already searched** (synthetic test, checked by an independent program): judging on fresh data only, with a count of its own. Joining old and new years does not, unless every earlier look is charged. Fixed looks at PAPER failed the frozen limit narrowly.
+- **Nothing changed:** criteria, gates, counts, recorded verdicts, protocols and production are as before.
+- **Proposals for the operator, none approved:** (1) three answers in every new plan, with NO-GO only when a useful effect is excluded; (2) a new confirmation protocol for one frozen candidate on unread and future days, written and tested on synthetic data first (a real loosening of that step, and it needs a decision on OD-DATA-4 and on the protected days); (3) fixed looks at PAPER with a stricter limit; (4) one read-only look at the spread between the recorded trials in production. Data: two free letters, one application to LBMA, a clean list of release dates instead of the one taken from ALFRED.
+- **Correction of our documents:** the figures 29, 56 and 81 % in cycle 1 describe one simple test, not the frozen protocol; four notes of cycle 3 are corrected at its end.
 
 <a id="od-68"></a>
 ### OD-68 · [P2] Edge discovery, cycle 3: other information and longer histories (2027-01-01)

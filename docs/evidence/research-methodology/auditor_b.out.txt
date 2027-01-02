@@ -1,0 +1,27 @@
+n_eff 100 true gross .10, stressed cost .05 (net +.05 ATR), sd 1: {'WEAK': 0.83, 'REJECTED': 0.17, 'PROMISING_EXPLORATORY': 0.0}
+n_eff 300 true gross .10, stressed cost .05 (net +.05 ATR), sd 1: {'WEAK': 0.93, 'PROMISING_EXPLORATORY': 0.06, 'REJECTED': 0.01}
+n_eff 1000 true gross .10, stressed cost .05 (net +.05 ATR), sd 1: {'PROMISING_EXPLORATORY': 0.91, 'WEAK': 0.09}
+cost 0.03 n/yr 60 SR 0 meanR 0.000 {'dev': 0.078, 'rob': 0.098, 'both': 0.006, 'dev_G2base': 0.078, 'dev_G1stress': 0.415, 'rob_G3': 0.967, 'V_windows': 0.004, 'chain': 0.0}
+cost 0.03 n/yr 60 SR 0.5 meanR 0.071 {'dev': 0.225, 'rob': 0.409, 'both': 0.093, 'dev_G2base': 0.225, 'dev_G1stress': 0.647, 'rob_G3': 0.995, 'V_windows': 0.025, 'chain': 0.004}
+cost 0.03 n/yr 60 SR 0.8 meanR 0.114 {'dev': 0.336, 'rob': 0.672, 'both': 0.215, 'dev_G2base': 0.336, 'dev_G1stress': 0.78, 'rob_G3': 1.0, 'V_windows': 0.039, 'chain': 0.007}
+cost 0.03 n/yr 60 SR 1.0 meanR 0.142 {'dev': 0.454, 'rob': 0.767, 'both': 0.355, 'dev_G2base': 0.454, 'dev_G1stress': 0.853, 'rob_G3': 0.999, 'V_windows': 0.073, 'chain': 0.03}
+cost 0.03 n/yr 60 SR 2.0 meanR 0.284 {'dev': 0.871, 'rob': 0.996, 'both': 0.868, 'dev_G2base': 0.871, 'dev_G1stress': 0.991, 'rob_G3': 1.0, 'V_windows': 0.325, 'chain': 0.281}
+cost 0.03 n/yr 250 SR 0 meanR 0.000 {'dev': 0.128, 'rob': 0.143, 'both': 0.023, 'dev_G2base': 0.128, 'dev_G1stress': 0.265, 'rob_G3': 0.502, 'V_windows': 0.004, 'chain': 0.0}
+cost 0.03 n/yr 250 SR 0.5 meanR 0.035 {'dev': 0.321, 'rob': 0.447, 'both': 0.146, 'dev_G2base': 0.322, 'dev_G1stress': 0.508, 'rob_G3': 0.805, 'V_windows': 0.035, 'chain': 0.005}
+cost 0.03 n/yr 250 SR 0.8 meanR 0.056 {'dev': 0.486, 'rob': 0.621, 'both': 0.294, 'dev_G2base': 0.487, 'dev_G1stress': 0.665, 'rob_G3': 0.877, 'V_windows': 0.072, 'chain': 0.028}
+cost 0.03 n/yr 250 SR 1.0 meanR 0.070 {'dev': 0.591, 'rob': 0.763, 'both': 0.449, 'dev_G2base': 0.592, 'dev_G1stress': 0.766, 'rob_G3': 0.914, 'V_windows': 0.111, 'chain': 0.05}
+cost 0.03 n/yr 250 SR 2.0 meanR 0.139 {'dev': 0.937, 'rob': 0.978, 'both': 0.917, 'dev_G2base': 0.938, 'dev_G1stress': 0.98, 'rob_G3': 0.99, 'V_windows': 0.397, 'chain': 0.364}
+cost 0.08 n/yr 60 SR 0 meanR 0.000 {'dev': 0.193, 'rob': 0.131, 'both': 0.02, 'dev_G2base': 0.193, 'dev_G1stress': 0.193, 'rob_G3': 0.971, 'V_windows': 0.012, 'chain': 0.0}
+cost 0.08 n/yr 60 SR 0.5 meanR 0.071 {'dev': 0.425, 'rob': 0.466, 'both': 0.201, 'dev_G2base': 0.425, 'dev_G1stress': 0.425, 'rob_G3': 0.999, 'V_windows': 0.049, 'chain': 0.009}
+cost 0.08 n/yr 60 SR 0.8 meanR 0.114 {'dev': 0.591, 'rob': 0.702, 'both': 0.403, 'dev_G2base': 0.591, 'dev_G1stress': 0.591, 'rob_G3': 1.0, 'V_windows': 0.086, 'chain': 0.041}
+cost 0.08 n/yr 60 SR 1.0 meanR 0.142 {'dev': 0.697, 'rob': 0.821, 'both': 0.571, 'dev_G2base': 0.697, 'dev_G1stress': 0.697, 'rob_G3': 1.0, 'V_windows': 0.105, 'chain': 0.063}
+cost 0.08 n/yr 60 SR 2.0 meanR 0.284 {'dev': 0.959, 'rob': 0.999, 'both': 0.957, 'dev_G2base': 0.959, 'dev_G1stress': 0.959, 'rob_G3': 1.0, 'V_windows': 0.379, 'chain': 0.361}
+cost 0.08 n/yr 250 SR 0 meanR 0.000 {'dev': 0.057, 'rob': 0.005, 'both': 0.0, 'dev_G2base': 0.396, 'dev_G1stress': 0.057, 'rob_G3': 0.498, 'V_windows': 0.019, 'chain': 0.0}
+cost 0.08 n/yr 250 SR 0.5 meanR 0.035 {'dev': 0.177, 'rob': 0.07, 'both': 0.013, 'dev_G2base': 0.668, 'dev_G1stress': 0.178, 'rob_G3': 0.794, 'V_windows': 0.084, 'chain': 0.001}
+cost 0.08 n/yr 250 SR 0.8 meanR 0.056 {'dev': 0.301, 'rob': 0.177, 'both': 0.061, 'dev_G2base': 0.811, 'dev_G1stress': 0.302, 'rob_G3': 0.877, 'V_windows': 0.112, 'chain': 0.007}
+cost 0.08 n/yr 250 SR 1.0 meanR 0.070 {'dev': 0.401, 'rob': 0.29, 'both': 0.117, 'dev_G2base': 0.863, 'dev_G1stress': 0.403, 'rob_G3': 0.928, 'V_windows': 0.163, 'chain': 0.021}
+cost 0.08 n/yr 250 SR 2.0 meanR 0.139 {'dev': 0.853, 'rob': 0.869, 'both': 0.741, 'dev_G2base': 0.991, 'dev_G1stress': 0.854, 'rob_G3': 0.993, 'V_windows': 0.537, 'chain': 0.397}
+M15 SE 0.0196 true net 0.00: single one-sided power 0.02
+M15 SE 0.0196 true net 0.02: single one-sided power 0.17
+M15 SE 0.0196 true net 0.03: single one-sided power 0.33
+M15 SE 0.0196 true net 0.05: single one-sided power 0.72

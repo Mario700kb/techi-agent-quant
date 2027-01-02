@@ -54,6 +54,7 @@ The general finding of the cycle, more useful than any single idea:
 
 * **A candidate needs a true yearly Sharpe ratio of about 2 after costs.** G4 with the programme's 4 806 units asks for about 5.3 standard errors (approximation, chance-level spread between the trials); 7.7 years turn that into 1.9.
   The separate confirmation on 2022 and 2023 finds a true ratio of 2.0 in 81 % of the cases and of 1.0 in 29 %. The gates are right and stay; each further backtest on the same years only raises the first number.
+  *Correction of 2027-01-02: 81 % and 29 % (and the same figures under "Six markets, not six proofs") belong to one simple two-sided test at 5 % on two full years, not to the frozen protocol, which passes a true 2.0 in under 1 % of the cases ([audit](SF_RESEARCH_METHODOLOGY_AUDIT.md#4-the-confirmation-on-unread-gold-data-is-practically-impossible-to-pass)).*
 * The documented effects that survive publication are below 1. So no further family is proposed on these files: another search over them would mostly find chance.
 * **What adds information instead:** the agents' own forecasts, measured forward from the day OD-07 is decided (a separate boundary, not the 4 806 units), and the real cost of a fill from Scalping PAPER.
 

@@ -1,6 +1,6 @@
 {
  "format": "techi-knowledge-register/1",
- "reviewed": "2027-01-01",
+ "reviewed": "2027-01-02",
  "records": [
   {
    "id": "scalping.p6-rules",
@@ -2811,7 +2811,7 @@
      "section": "What this history can still show",
      "quote": "no further family is proposed on these files",
      "hash_of": "section",
-     "sha256": "6e53d948a722f90b826f5e443a8f1a47635fb58ca1c88151634890aa5799bbdd"
+     "sha256": "07057dabb4f46329a6569f69efb28572bd3b2e3adf17baf9cb92c1bb331a138a"
     }
    ]
   },
@@ -4047,6 +4047,44 @@
      "quote": "About 0.8 to 0.9 bp a day before costs",
      "hash_of": "section",
      "sha256": "6e903d6a40bd8cdd30fd9a9484d064b79ce45818ec8b582d76c153a883d6d452"
+    }
+   ]
+  },
+  {
+   "id": "research-method.audit-2027-01",
+   "title": "Audit of the research method",
+   "family": "edge_discovery",
+   "class": "decision",
+   "status": "NOT_APPLICABLE",
+   "status_text": "The method protects well against false discoveries and almost never finds or confirms a yearly Sharpe ratio of 0.5 to 1.0. Evidence on a searched history holds only on fresh data with its own count. Nothing was changed; four proposals wait for the operator.",
+   "date": "2027-01-02",
+   "instrument": "XAUUSD",
+   "mechanism_terms": [],
+   "limits": [
+    "Synthetic returns only; costs beyond the ratio, few trades and fading effects are not in the simulation."
+   ],
+   "does_not_say": [
+    "No recorded verdict was judged again and no criterion was changed.",
+    "A verdict called 'not shown' does not mean that an advantage exists."
+   ],
+   "related": [
+    "edge-discovery.cycle-1",
+    "edge-discovery.cycle-3"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_RESEARCH_METHODOLOGY_AUDIT.md",
+     "section": "1. The answer",
+     "quote": "It protects very well against false discoveries.",
+     "hash_of": "section",
+     "sha256": "cb40c9ea91ddee54f8a08f4cf30e28a9d6f3638866778dc43a087c526874a87e"
+    },
+    {
+     "path": "docs/phase-3/SF_RESEARCH_METHODOLOGY_AUDIT.md",
+     "section": "7. Proposals, in order",
+     "quote": "Each needs the operator's approval",
+     "hash_of": "section",
+     "sha256": "1a4741d5d5b280bc38da0e9c2ee424cc67f30ad9b5bc76ca4c88c43967f77448"
     }
    ]
   }
