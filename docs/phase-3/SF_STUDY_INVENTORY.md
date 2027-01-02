@@ -2,7 +2,7 @@
 
 Asked for by the operator with decision A of [OD-70](DECISIONS.md#od-70), AQ #38.
 
-**A reading of recorded results, not a new judgement.** No study was run again, no price and no database was read, no verdict or count changed. The older plans did not fix a useful effect beforehand, so the groups below say how far the recorded evidence reaches, nothing more. Nothing here authorizes a second run or reopens a closed family (OD-57 included).
+**A reading of recorded results, not a new judgement.** No study was run again, no quote was read, no verdict or count changed. The one look at a production record is that of section 4. The older plans did not fix a useful effect beforehand, so the groups below say how far the recorded evidence reaches, nothing more. Nothing here authorizes a second run or reopens a closed family (OD-57 included).
 
 ## 1. The answer
 
@@ -10,7 +10,7 @@ Asked for by the operator with decision A of [OD-70](DECISIONS.md#od-70), AQ #38
 * **G4 would still stop the next good candidate:** it asks for a yearly Sharpe ratio of about 5.5 ([method 3](SF_RESEARCH_METHODOLOGY_V3.md)). It explains no recorded failure. It was one of the reasons why no further family was proposed on the same files ([cycle 1](SF_EDGE_DISCOVERY_1.md)).
 * **Scalping on M1 and M5 is refuted for the ideas we tested,** in the hours and years tested. In the study of the single signals, T1 and T2 the highest upper bound is under half of the cost. Not measured: trades under 5 minutes on candles, Asian hours and evening, and a few signals in very volatile hours.
 * **Intraday is different.** Several studies on M15 and H1 were too small to see a modest advantage. That is a gap in knowledge, not a hidden winner: most of them had poor or random results as well.
-* **No strategy candidate comes out of this inventory.** One recorded version, on H1, deserves a look at the desk (section 4).
+* **No strategy candidate comes out of this inventory.** The one version that deserved a look, 9eb2ce6a on H1, was looked at the same day and stays closed (section 4).
 
 ## 2. Group 1: NO-GO supported by economic evidence
 
@@ -52,20 +52,69 @@ The replay of protocol 6 as a whole is recorded as a DIAGNOSIS and points the sa
 
 **How small is too small?** The independent audit of 2026-12-22 simulated the gates: a true yearly Sharpe ratio of 1.1 to 1.7 passed development in 70 to 92 % of the cases, if the advantage is the same in every period; a strategy without any passed in 23 % †. Smaller ratios are not in its table. The record speaks against strong advantages and says little about modest ones.
 
-## 4. Group 3: possible candidate for a look at the method
+## 4. Group 3: the one version looked at, 9eb2ce6a (closed)
 
-A look at the desk, from recorded results. Not a run, not a promotion, no other verdict.
+One read-only look at its recorded runs and trades, approved by the operator and made on 2027-01-02, 15:08 UTC. No backtest, no quote, no new random strategy, no protected period; the recorded verdict stays **FAIL**. [Figures](../evidence/study-inventory/VERSION_9EB2CE6A.json), [the look](../evidence/study-inventory/version_9eb2ce6a_read.py), [the description](../evidence/study-inventory/version_9eb2ce6a_describe.py).
 
-**9eb2ce6a, H1, may hold over night (rc-0053). Recorded: robustness FAIL.**
+**Conclusion: it stays closed.** The profit is not mainly the rise of gold, but nothing shows that it is more than luck: it hangs on five trades in each period, and the samples could only have shown an advantage of about 0.65 R a trade or more.
 
-| | |
-|---|---|
-| Why it is here | The only one of the four versions run on 2019-2020 with a profit in both periods: 1,046 USD in development (limit 1,009), 458 USD in 2019-2020 (limit 830) †. There +0.19 R a trade at the best and +0.07 R at the worst of three cost settings, 126 trades †. That number of trades shows only 0.2 to 0.3 R, so the test was weak |
-| Closer to Intraday than its name | Half of its trades there were closed within one hour and 90 % within 19 hours; 17 to 19 % paid swap † |
-| What weakens it | Chosen among many hundreds on the same years. In 2019-2020 its long trades won and its short trades lost †, while gold rose: that is what the market alone would do. The swap of past years is an assumption |
-| The question for the look | Is anything left once the rise of gold is taken out, in both periods? If not, it stays closed. If yes, it is still no candidate: it would need fresh days and decisions B to E |
+**The rule (H1).** Buy when the close crosses above the upper Bollinger band (20, 2), sell when it crosses below the lower one; only after quiet hours (ATR14 under 0.9 of its 50-bar mean) and only with the trend (EMA20 against EMA50). Stop 1 ATR, to break-even at 1.5 ATR, trailing stop at 2.5 ATR, no target, at most 96 bars. It came out of the local evolution (rc-0053: 125 screened, 5 finalists, 4 tested).
 
-The figures of 2019-2020 come from a saved answer that names no version; it is the only H1 version run on those years.
+| Base costs | 2024-2025 (used to choose it) | 2019-2020 (robustness) |
+|---|---:|---:|
+| Trades | 106 | 126 |
+| Net, USD on 10,000 | +1,046 | +458 |
+| Expectancy, R a trade, with its 95 % interval | +0.46 (-0.05 to +0.98) | +0.19 (-0.30 to +0.67) |
+| The same before commission and swap | +0.49 | +0.23 |
+| The same under combined stress | +0.41 | +0.07 |
+| Profit factor, drawdown | 1.71, 2.1 % | 1.27, 4.3 % |
+| Buy: trades, R, net | 73, +0.54, +841 | 73, +0.46, +682 |
+| Sell: trades, R, net | 33, +0.30, +205 | 53, -0.19, -224 |
+| Net without the five best trades | +41 | -795 |
+| Largest and median result | +10.4 R, -1.0 R | +14.6 R, -1.0 R |
+| Time held: median, 90 % | 2 h, 24 h | 1 h, 19 h |
+| Trades closed the same day, net | 86, -1,202 | 102, -1,546 |
+| Trades held over a night, net | 20, +2,248 | 24, +2,004 |
+| Yearly Sharpe ratio | 1.3 | 0.5 |
+| Smallest advantage the sample could show (80 % power), R a trade | 0.65 | 0.67 |
+
+The result before spread and slippage is not available: both are inside the recorded fills.
+
+**Is it the rise of gold?** Only in part. The existing calculation ([`from_fills`](../../packages/maq-api/src/maq_api/research/directional.py)) gives the market's own average move 20 % of the gross in 2024-2025 and 24 % in 2019-2020; the strategy was in the market 5 to 6 % of the time. Without it +826 and +320 USD remain. But the calculation draws a straight line through each period. 2019 lost (-308 USD) and 2020 won (+766), four of the five best trades of that period were buys in 2020, and the sells lost: strong trends in gold can still be the reason, and the record cannot tell.
+
+**What the random strategies control**
+
+| | G2 (the gate) | Second comparison (recorded, not a gate) |
+|---|---|---|
+| Number of trades, costs, size | Yes | Yes |
+| Share of buys and sells | Yes | Yes |
+| Holding time | Yes, but drawn apart from the side | Together with the side in two of three variants |
+| Permitted hours, spread gate | No | Yes |
+| Stop | No, exits by time | In one variant; the trailing and break-even stop in none |
+| Market phase, clusters of trades | No | No |
+
+So G2 does control direction, exposure and holding time on average. It is also as wide as it should be: the strategy's own chance spread in 2019-2020 is about 680 USD, that of G2 about 740. The second comparison is passed there in two of three variants (one of three under combined stress), but its spread is only 370 to 550 USD, because it does not copy the trailing stop. That pass is therefore no evidence against G2.
+
+**Gate by gate**
+
+| Gate | 2024-2025 | 2019-2020 |
+|---|---|---|
+| G1 expectancy above zero | Pass in all three cost settings | Pass in all three |
+| G2 above 95 % of the random strategies | Pass, narrowly: 1,046 against 1,009, rank 95 %; 992 against 935; 904 against 873 | **Fail in all three:** 458 against 830, rank 86 %; 378 against 649; 156 against 346 |
+| G3 drawdown | Pass | Pass |
+| G4 | No recorded value. Reported only at this stage; the ratios above are far below the 5.5 it asks for | The same |
+| G5 100 trades | Pass | Pass |
+
+G2 is the only reason for the recorded FAIL.
+
+**Has the mechanism a value for Intraday on H1 or H4?**
+
+* **Not shown.** A breakout after quiet hours was also measured as a plain H1 signal (FS-1, a similar rule) without a discovery, and on M15 (B3 H5) it failed under stress.
+* **The profit came from the few trades that ran over a night,** 20 and 24 of them. Losers are stopped within hours, so this split follows the result and does not prove that nights earn. It does mean that a version closed at the end of the day would be another strategy, without the part that paid. There is no record of one.
+* **H4 was never tested:** not available.
+* **It cannot be settled with our data.** At the size seen in 2019-2020 a proof needs about 1,600 trades, 24 years at this rate. 2022-2023 would add about 130 trades and could again show only 0.6 R.
+
+**Further research on it is not justified.** No variant, no filter for its best hours or phases: those would be chosen after seeing the result. What stays useful is the lesson for plans: a rule with a tight stop and a trailing exit spreads by 2.7 R a trade, not 1 R, and needs about seven times the trades.
 
 **Not put here:** f8acd813 and the other M15 versions (lost in 2019-2020), the opening range on DE40 (best of twelve, not significant), the dollar control (+0.041 R, t 0.46), be9dc7e3 (one day made 55 % of its result of 2024 †) and the gold part of the volatility forecast (closed). Picking the best of many after the fact is the mistake the count exists for.
 
@@ -95,10 +144,10 @@ The figures of 2019-2020 come from a saved answer that names no version; it is t
 
 * The shares of right trades are those of 2024-2025 on the Raw account; in 2019-2020 they were higher (H1 64.3 %, H4 57.3 %).
 * **The size to look for in Intraday.** With one independent trade a day and a spread of 1 R a trade, 3.7 years of released broker data show an average of 0.08 R a trade after costs in 80 % of the cases, 5.7 years 0.07 R. That is a yearly Sharpe ratio of 1.3 and 1.0, for one single test without a correction for other trials. A plan for less than that should say so before it starts.
-* **Trade count decides more than the rule.** With 100 trades the visible size is 0.25 R, with 300 it is 0.14 R (spread of 1 R a trade; wider results need more). Plans should ask one broad question with many events instead of many narrow variants.
+* **Trade count decides more than the rule.** With 100 trades the visible size is 0.25 R, with 300 it is 0.14 R (spread of 1 R a trade). With a trailing stop the spread was 2.7 R: 100 trades then show only 0.7 R, 300 only 0.4 R (section 4). Plans should ask one broad question with many events instead of many narrow variants.
 * **The existing tools are enough:** sealed plan, one script on the pattern of T2, the factor comparison, the register. No new engine.
 
-**Proposed order:** (1) look at 9eb2ce6a at the desk; its recorded trades and its random comparison are in the production record, so this needs one read-only look and the operator's approval; (2) one Intraday plan on H1 or H4 under the new rule, only if it brings new information and can see a useful effect; (3) the first useful reading of the scorecard about the end of June 2027. If (1) and (2) bring nothing, waiting for (3) is the honest answer.
+**What follows:** (1) 9eb2ce6a is closed; nothing recorded is left to look at. (2) One Intraday plan on H1 or H4 under the new rule, only if it brings new information and can see a useful effect. (3) The first useful reading of the scorecard about the end of June 2027. If (2) finds no such idea, waiting for (3) is the honest answer.
 
 ## 7. Sources and gaps
 

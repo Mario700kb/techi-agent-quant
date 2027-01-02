@@ -1955,6 +1955,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Operator decision A (2027-01-02, written): approved.** Every new LAB study ends GO, NO-GO or INCONCLUSIVE; the smallest useful effect, the power and the criteria are fixed before the run; missing power is never evidence of a missing advantage; recorded verdicts and results do not change. The rule: [section 10](SF_RESEARCH_METHODOLOGY_V3.md#10-the-rule-for-every-new-lab-study-decision-a).
 - **Not approved:** (B) the protocol as the rule of confirmation; (C) what G4 means for a candidate with a GO in stage 4; (D) 2022-2023 through this route only; (E) reading new days from 2026-08-10 on at the looks of a frozen plan. Method 3 stays off, G4 unchanged, no protected period read, no historical trial without approval.
 - **Inventory of the recorded studies** (asked for with decision A): [SF_STUDY_INVENTORY.md](SF_STUDY_INVENTORY.md). It uses recorded results only and authorizes no second run and no other verdict.
+- **One read-only look at version 9eb2ce6a** (operator approval, written, 2027-01-02; used the same day): the recorded FAIL stays and the version stays closed. Its profit is not mainly the rise of gold, but it hangs on five trades in each period and cannot be told from chance ([section 4](SF_STUDY_INVENTORY.md#4-group-3-the-one-version-looked-at-9eb2ce6a-closed)).
 
 <a id="od-69"></a>
 ### OD-69 · [P1] Audit of the research method (2027-01-02)

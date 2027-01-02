@@ -1,0 +1,698 @@
+{
+ "format": "techi-version-diagnostic/1",
+ "version": "9eb2ce6a006951073997511b6a874d7912dece714696ce723047100927679f09",
+ "read_at": "2027-01-02T15:08:54.438782+00:00",
+ "source_sha256": "540d478cc59ee58c0765a020b27e5a27d3d037435f555d7677c071c0f4c7874a",
+ "campaign": {
+  "key": "rc-0053",
+  "screened": 125,
+  "finalists": 5,
+  "formally_evaluated": 4
+ },
+ "periods": {
+  "2019-2020": {
+   "combined_stress": {
+    "window": [
+     "2019-01-13",
+     "2020-12-01"
+    ],
+    "whole": {
+     "trades": 127,
+     "net_usd": 156,
+     "mean_r": 0.073,
+     "error_r": 0.241,
+     "mean_r_before_commission_and_swap": 0.123,
+     "profit_factor": 1.08,
+     "won": 0.346,
+     "median_hours": 1.0
+    },
+    "max_drawdown_usd": 641,
+    "gates": {
+     "G1": "pass",
+     "G2": "fail",
+     "G3": "pass",
+     "G5": "pass"
+    },
+    "by_side": {
+     "buy": {
+      "trades": 73,
+      "net_usd": 482,
+      "mean_r": 0.339,
+      "error_r": 0.352,
+      "mean_r_before_commission_and_swap": 0.413,
+      "profit_factor": 1.46,
+      "won": 0.342,
+      "median_hours": 1.0
+     },
+     "sell": {
+      "trades": 54,
+      "net_usd": -326,
+      "mean_r": -0.287,
+      "error_r": 0.305,
+      "mean_r_before_commission_and_swap": -0.268,
+      "profit_factor": 0.6,
+      "won": 0.352,
+      "median_hours": 1.0
+     }
+    },
+    "random_strategies": {
+     "median": -661,
+     "p95": 346,
+     "rank": 0.885,
+     "risk_matched": {
+      "median": -594,
+      "p95": 161,
+      "above_p95": false
+     },
+     "independent_side_hold": {
+      "median": -665,
+      "p95": 182,
+      "above_p95": false
+     },
+     "bracketed": {
+      "median": -647,
+      "p95": -58,
+      "above_p95": true
+     }
+    },
+    "chance_spread_of_the_net_usd": 663,
+    "market_own_move": {
+     "share_of_gross": 0.413903,
+     "net_without_it": 33,
+     "by_side": {
+      "buy": 315,
+      "sell": -282
+     }
+    },
+    "smallest_visible_r": 0.67,
+    "sd_r": 2.72,
+    "time_in_market": 0.042795,
+    "net_without_best_5": -1066
+   },
+   "swap_stress": {
+    "window": [
+     "2019-01-13",
+     "2020-12-01"
+    ],
+    "whole": {
+     "trades": 126,
+     "net_usd": 378,
+     "mean_r": 0.153,
+     "error_r": 0.241,
+     "mean_r_before_commission_and_swap": 0.229,
+     "profit_factor": 1.22,
+     "won": 0.397,
+     "median_hours": 1.0
+    },
+    "max_drawdown_usd": 484,
+    "gates": {
+     "G1": "pass",
+     "G2": "fail",
+     "G3": "pass",
+     "G5": "pass"
+    },
+    "by_side": {
+     "buy": {
+      "trades": 73,
+      "net_usd": 604,
+      "mean_r": 0.41,
+      "error_r": 0.348,
+      "mean_r_before_commission_and_swap": 0.533,
+      "profit_factor": 1.61,
+      "won": 0.397,
+      "median_hours": 2.0
+     },
+     "sell": {
+      "trades": 53,
+      "net_usd": -226,
+      "mean_r": -0.202,
+      "error_r": 0.311,
+      "mean_r_before_commission_and_swap": -0.189,
+      "profit_factor": 0.69,
+      "won": 0.396,
+      "median_hours": 1.0
+     }
+    },
+    "random_strategies": {
+     "median": -545,
+     "p95": 649,
+     "rank": 0.885,
+     "risk_matched": {
+      "median": -515,
+      "p95": 273,
+      "above_p95": true
+     },
+     "independent_side_hold": {
+      "median": -472,
+      "p95": 406,
+      "above_p95": false
+     },
+     "bracketed": {
+      "median": -439,
+      "p95": 176,
+      "above_p95": true
+     }
+    },
+    "chance_spread_of_the_net_usd": 668,
+    "market_own_move": {
+     "share_of_gross": 0.232356,
+     "net_without_it": 239,
+     "by_side": {
+      "buy": 410,
+      "sell": -170
+     }
+    },
+    "smallest_visible_r": 0.66,
+    "sd_r": 2.7,
+    "time_in_market": 0.04651,
+    "net_without_best_5": -859
+   },
+   "base": {
+    "window": [
+     "2019-01-13",
+     "2020-12-01"
+    ],
+    "whole": {
+     "trades": 126,
+     "net_usd": 458,
+     "mean_r": 0.186,
+     "error_r": 0.244,
+     "mean_r_before_commission_and_swap": 0.229,
+     "profit_factor": 1.27,
+     "won": 0.397,
+     "median_hours": 1.0
+    },
+    "max_drawdown_usd": 425,
+    "gates": {
+     "G1": "pass",
+     "G2": "fail",
+     "G3": "pass",
+     "G5": "pass"
+    },
+    "by_side": {
+     "buy": {
+      "trades": 73,
+      "net_usd": 682,
+      "mean_r": 0.459,
+      "error_r": 0.353,
+      "mean_r_before_commission_and_swap": 0.533,
+      "profit_factor": 1.7,
+      "won": 0.397,
+      "median_hours": 2.0
+     },
+     "sell": {
+      "trades": 53,
+      "net_usd": -224,
+      "mean_r": -0.191,
+      "error_r": 0.312,
+      "mean_r_before_commission_and_swap": -0.189,
+      "profit_factor": 0.7,
+      "won": 0.396,
+      "median_hours": 1.0
+     }
+    },
+    "random_strategies": {
+     "median": -393,
+     "p95": 830,
+     "rank": 0.855,
+     "risk_matched": {
+      "median": -395,
+      "p95": 379,
+      "above_p95": true
+     },
+     "independent_side_hold": {
+      "median": -354,
+      "p95": 542,
+      "above_p95": false
+     },
+     "bracketed": {
+      "median": -392,
+      "p95": 223,
+      "above_p95": true
+     }
+    },
+    "chance_spread_of_the_net_usd": 678,
+    "market_own_move": {
+     "share_of_gross": 0.236436,
+     "net_without_it": 320,
+     "by_side": {
+      "buy": 488,
+      "sell": -167
+     }
+    },
+    "smallest_visible_r": 0.67,
+    "sd_r": 2.74,
+    "time_in_market": 0.04651,
+    "net_without_best_5": -795,
+    "by_night": {
+     "over a night": {
+      "trades": 24,
+      "net_usd": 2004,
+      "mean_r": 3.814,
+      "error_r": 0.962,
+      "mean_r_before_commission_and_swap": 3.938,
+      "profit_factor": 67.79,
+      "won": 0.792,
+      "median_hours": 20.5
+     },
+     "same day": {
+      "trades": 102,
+      "net_usd": -1546,
+      "mean_r": -0.668,
+      "error_r": 0.059,
+      "mean_r_before_commission_and_swap": -0.643,
+      "profit_factor": 0.08,
+      "won": 0.304,
+      "median_hours": 1.0
+     }
+    },
+    "by_exit": {
+     "breakeven_stop": {
+      "trades": 27,
+      "net_usd": 21,
+      "mean_r": 0.035,
+      "error_r": 0.024,
+      "mean_r_before_commission_and_swap": 0.084,
+      "profit_factor": 2.13,
+      "won": 0.852,
+      "median_hours": 3.0
+     },
+     "breakeven_stop_gap": {
+      "trades": 1,
+      "net_usd": 1,
+      "mean_r": 0.053,
+      "error_r": null,
+      "mean_r_before_commission_and_swap": 0.073,
+      "profit_factor": null,
+      "won": 1.0,
+      "median_hours": 4.0
+     },
+     "stop": {
+      "trades": 72,
+      "net_usd": -1692,
+      "mean_r": -1.036,
+      "error_r": 0.008,
+      "mean_r_before_commission_and_swap": -1.018,
+      "profit_factor": 0.0,
+      "won": 0.0,
+      "median_hours": 0.5
+     },
+     "trailing_stop": {
+      "trades": 26,
+      "net_usd": 2128,
+      "mean_r": 3.731,
+      "error_r": 0.878,
+      "mean_r_before_commission_and_swap": 3.842,
+      "profit_factor": null,
+      "won": 1.0,
+      "median_hours": 17.5
+     }
+    },
+    "by_year": {
+     "2019": {
+      "trades": 54,
+      "net_usd": -308,
+      "mean_r": -0.256,
+      "error_r": 0.179,
+      "mean_r_before_commission_and_swap": -0.19,
+      "profit_factor": 0.56,
+      "won": 0.407,
+      "median_hours": 1.5
+     },
+     "2020": {
+      "trades": 72,
+      "net_usd": 766,
+      "mean_r": 0.517,
+      "error_r": 0.402,
+      "mean_r_before_commission_and_swap": 0.544,
+      "profit_factor": 1.76,
+      "won": 0.389,
+      "median_hours": 1.0
+     }
+    },
+    "largest_r": [
+     7.9,
+     10.3,
+     12.4,
+     13.2,
+     14.6
+    ],
+    "r_quantiles": {
+     "0.05": -1.09,
+     "0.25": -1.04,
+     "0.5": -1.02,
+     "0.75": 0.07,
+     "0.9": 1.49,
+     "0.95": 6.61
+    },
+    "hours": {
+     "median": 1.0,
+     "p90": 19.0,
+     "max": 53.0
+    }
+   }
+  },
+  "2024-2025": {
+   "combined_stress": {
+    "window": [
+     "2024-01-05",
+     "2025-09-25"
+    ],
+    "whole": {
+     "trades": 106,
+     "net_usd": 904,
+     "mean_r": 0.409,
+     "error_r": 0.261,
+     "mean_r_before_commission_and_swap": 0.441,
+     "profit_factor": 1.58,
+     "won": 0.377,
+     "median_hours": 2.0
+    },
+    "max_drawdown_usd": 213,
+    "gates": {
+     "G1": "pass",
+     "G2": "pass",
+     "G3": "pass",
+     "G5": "pass"
+    },
+    "by_side": {
+     "buy": {
+      "trades": 73,
+      "net_usd": 728,
+      "mean_r": 0.483,
+      "error_r": 0.317,
+      "mean_r_before_commission_and_swap": 0.532,
+      "profit_factor": 1.71,
+      "won": 0.411,
+      "median_hours": 2.0
+     },
+     "sell": {
+      "trades": 33,
+      "net_usd": 176,
+      "mean_r": 0.246,
+      "error_r": 0.466,
+      "mean_r_before_commission_and_swap": 0.24,
+      "profit_factor": 1.34,
+      "won": 0.303,
+      "median_hours": 1.0
+     }
+    },
+    "random_strategies": {
+     "median": -182,
+     "p95": 873,
+     "rank": 0.95,
+     "risk_matched": {
+      "median": -44,
+      "p95": 651,
+      "above_p95": true
+     },
+     "independent_side_hold": {
+      "median": -140,
+      "p95": 678,
+      "above_p95": true
+     },
+     "bracketed": {
+      "median": -147,
+      "p95": 331,
+      "above_p95": true
+     }
+    },
+    "chance_spread_of_the_net_usd": 611,
+    "market_own_move": {
+     "share_of_gross": 0.225581,
+     "net_without_it": 683,
+     "by_side": {
+      "buy": 388,
+      "sell": 295
+     }
+    },
+    "smallest_visible_r": 0.65,
+    "sd_r": 2.69,
+    "time_in_market": 0.064285,
+    "net_without_best_5": -94
+   },
+   "swap_stress": {
+    "window": [
+     "2024-01-05",
+     "2025-09-25"
+    ],
+    "whole": {
+     "trades": 106,
+     "net_usd": 992,
+     "mean_r": 0.439,
+     "error_r": 0.257,
+     "mean_r_before_commission_and_swap": 0.489,
+     "profit_factor": 1.67,
+     "won": 0.396,
+     "median_hours": 2.0
+    },
+    "max_drawdown_usd": 211,
+    "gates": {
+     "G1": "pass",
+     "G2": "pass",
+     "G3": "pass",
+     "G5": "pass"
+    },
+    "by_side": {
+     "buy": {
+      "trades": 73,
+      "net_usd": 795,
+      "mean_r": 0.508,
+      "error_r": 0.311,
+      "mean_r_before_commission_and_swap": 0.579,
+      "profit_factor": 1.82,
+      "won": 0.425,
+      "median_hours": 2.0
+     },
+     "sell": {
+      "trades": 33,
+      "net_usd": 196,
+      "mean_r": 0.287,
+      "error_r": 0.464,
+      "mean_r_before_commission_and_swap": 0.289,
+      "profit_factor": 1.39,
+      "won": 0.333,
+      "median_hours": 2.0
+     }
+    },
+    "random_strategies": {
+     "median": -95,
+     "p95": 935,
+     "rank": 0.955,
+     "risk_matched": {
+      "median": 25,
+      "p95": 656,
+      "above_p95": true
+     },
+     "independent_side_hold": {
+      "median": -64,
+      "p95": 786,
+      "above_p95": true
+     },
+     "bracketed": {
+      "median": -68,
+      "p95": 407,
+      "above_p95": true
+     }
+    },
+    "chance_spread_of_the_net_usd": 606,
+    "market_own_move": {
+     "share_of_gross": 0.197701,
+     "net_without_it": 772,
+     "by_side": {
+      "buy": 452,
+      "sell": 320
+     }
+    },
+    "smallest_visible_r": 0.64,
+    "sd_r": 2.65,
+    "time_in_market": 0.061343,
+    "net_without_best_5": 5
+   },
+   "base": {
+    "window": [
+     "2024-01-05",
+     "2025-09-25"
+    ],
+    "whole": {
+     "trades": 106,
+     "net_usd": 1046,
+     "mean_r": 0.462,
+     "error_r": 0.261,
+     "mean_r_before_commission_and_swap": 0.489,
+     "profit_factor": 1.71,
+     "won": 0.406,
+     "median_hours": 2.0
+    },
+    "max_drawdown_usd": 210,
+    "gates": {
+     "G1": "pass",
+     "G2": "pass",
+     "G3": "pass",
+     "G5": "pass"
+    },
+    "by_side": {
+     "buy": {
+      "trades": 73,
+      "net_usd": 841,
+      "mean_r": 0.536,
+      "error_r": 0.317,
+      "mean_r_before_commission_and_swap": 0.579,
+      "profit_factor": 1.87,
+      "won": 0.438,
+      "median_hours": 2.0
+     },
+     "sell": {
+      "trades": 33,
+      "net_usd": 205,
+      "mean_r": 0.298,
+      "error_r": 0.467,
+      "mean_r_before_commission_and_swap": 0.289,
+      "profit_factor": 1.4,
+      "won": 0.333,
+      "median_hours": 2.0
+     }
+    },
+    "random_strategies": {
+     "median": -2,
+     "p95": 1009,
+     "rank": 0.95,
+     "risk_matched": {
+      "median": 84,
+      "p95": 724,
+      "above_p95": true
+     },
+     "independent_side_hold": {
+      "median": -13,
+      "p95": 870,
+      "above_p95": true
+     },
+     "bracketed": {
+      "median": -46,
+      "p95": 432,
+      "above_p95": true
+     }
+    },
+    "chance_spread_of_the_net_usd": 616,
+    "market_own_move": {
+     "share_of_gross": 0.197701,
+     "net_without_it": 826,
+     "by_side": {
+      "buy": 498,
+      "sell": 328
+     }
+    },
+    "smallest_visible_r": 0.65,
+    "sd_r": 2.69,
+    "time_in_market": 0.061343,
+    "net_without_best_5": 41,
+    "by_night": {
+     "over a night": {
+      "trades": 20,
+      "net_usd": 2248,
+      "mean_r": 5.12,
+      "error_r": 0.665,
+      "mean_r_before_commission_and_swap": 5.199,
+      "profit_factor": null,
+      "won": 1.0,
+      "median_hours": 25.0
+     },
+     "same day": {
+      "trades": 86,
+      "net_usd": -1202,
+      "mean_r": -0.622,
+      "error_r": 0.088,
+      "mean_r_before_commission_and_swap": -0.607,
+      "profit_factor": 0.19,
+      "won": 0.267,
+      "median_hours": 1.0
+     }
+    },
+    "by_exit": {
+     "breakeven_stop": {
+      "trades": 16,
+      "net_usd": 26,
+      "mean_r": 0.072,
+      "error_r": 0.005,
+      "mean_r_before_commission_and_swap": 0.09,
+      "profit_factor": null,
+      "won": 1.0,
+      "median_hours": 3.0
+     },
+     "stop": {
+      "trades": 63,
+      "net_usd": -1477,
+      "mean_r": -1.024,
+      "error_r": 0.001,
+      "mean_r_before_commission_and_swap": -1.01,
+      "profit_factor": 0.0,
+      "won": 0.0,
+      "median_hours": 0.0
+     },
+     "trailing_stop": {
+      "trades": 26,
+      "net_usd": 2248,
+      "mean_r": 3.921,
+      "error_r": 0.567,
+      "mean_r_before_commission_and_swap": 3.978,
+      "profit_factor": null,
+      "won": 1.0,
+      "median_hours": 20.5
+     },
+     "trailing_stop_gap": {
+      "trades": 1,
+      "net_usd": 248,
+      "mean_r": 10.391,
+      "error_r": null,
+      "mean_r_before_commission_and_swap": 10.554,
+      "profit_factor": null,
+      "won": 1.0,
+      "median_hours": 24.0
+     }
+    },
+    "by_year": {
+     "2024": {
+      "trades": 59,
+      "net_usd": 683,
+      "mean_r": 0.498,
+      "error_r": 0.371,
+      "mean_r_before_commission_and_swap": 0.526,
+      "profit_factor": 1.82,
+      "won": 0.407,
+      "median_hours": 2.0
+     },
+     "2025": {
+      "trades": 47,
+      "net_usd": 363,
+      "mean_r": 0.416,
+      "error_r": 0.366,
+      "mean_r_before_commission_and_swap": 0.442,
+      "profit_factor": 1.56,
+      "won": 0.404,
+      "median_hours": 2.0
+     }
+    },
+    "largest_r": [
+     7.2,
+     8.7,
+     9.5,
+     9.9,
+     10.4
+    ],
+    "r_quantiles": {
+     "0.05": -1.03,
+     "0.25": -1.03,
+     "0.5": -1.02,
+     "0.75": 0.1,
+     "0.9": 4.58,
+     "0.95": 6.42
+    },
+    "hours": {
+     "median": 2.0,
+     "p90": 24.0,
+     "max": 80.0
+    }
+   }
+  }
+ }
+}

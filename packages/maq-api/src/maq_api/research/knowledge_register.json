@@ -4151,7 +4151,7 @@
    "family": "edge_discovery",
    "class": "decision",
    "status": "NOT_APPLICABLE",
-   "status_text": "A reading of recorded results in four groups. G4 alone stopped no study that could be checked. The tested Scalping ideas on M1 and M5 are refuted; several Intraday studies on M15 and H1 were too small to see a modest advantage. No strategy candidate comes out of it.",
+   "status_text": "A reading of recorded results in four groups. G4 alone stopped no study that could be checked. The tested Scalping ideas on M1 and M5 are refuted; several Intraday studies on M15 and H1 were too small to see a modest advantage. No strategy candidate comes out of it; the one version looked at, 9eb2ce6a, stays closed.",
    "date": "2027-01-02",
    "instrument": "XAUUSD",
    "mechanism_terms": [],
@@ -4167,7 +4167,8 @@
    "related": [
     "research-method.method-3",
     "research-method.audit-2027-01",
-    "edge-discovery.feasibility-map"
+    "edge-discovery.feasibility-map",
+    "strategy-factory.9eb2ce6a"
    ],
    "sources": [
     {
@@ -4175,21 +4176,98 @@
      "section": "1. The answer",
      "quote": "G4 alone stopped no study we can check.",
      "hash_of": "section",
-     "sha256": "3276beae93b431705f0715a422a24e9213110609b8760a4a4e186fbf65827dc2"
+     "sha256": "69c0b8641f79f8ed4989022e0ba70560dcf2a31364a843654edd0c78239fb9f7"
     },
     {
      "path": "docs/phase-3/SF_STUDY_INVENTORY.md",
-     "section": "4. Group 3: possible candidate for a look at the method",
-     "quote": "A look at the desk, from recorded results. Not a run, not a promotion, no other verdict.",
+     "section": "4. Group 3: the one version looked at, 9eb2ce6a (closed)",
+     "quote": "**Conclusion: it stays closed.**",
      "hash_of": "section",
-     "sha256": "c6d393d4ae35daf3fec6e4006c0815e9909718b579d660eb6009484998e2dfac"
+     "sha256": "684c5b6a8d445863f8e72165def736d0f967c85903fbd8e222a70180282173e5"
     },
     {
      "path": "docs/phase-3/SF_STUDY_INVENTORY.md",
      "section": "6. What it means for the next strategies",
      "quote": "Trade count decides more than the rule.",
      "hash_of": "section",
-     "sha256": "abd8ca5bcf7b54b5ea784ed5a637dfeb2c9aeb8953d70e43721aeaf880e3f2c6"
+     "sha256": "f63808ada0f89e25931dc893cf3f40fc70b31aaef259add04b7dfec748d7e993"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.9eb2ce6a",
+   "title": "Version 9eb2ce6a (rc-0053): breakout after quiet hours on H1",
+   "family": "strategy_factory",
+   "class": "registered_trial",
+   "status": "FAIL",
+   "status_text": "Passed development on 2024-2025 and failed robustness on 2019-2020 at G2 only, in all three cost settings. The profit is not mainly the rise of gold, but it hangs on five trades in each period and cannot be told from chance. It stays closed: no variant.",
+   "reason_class": "overfitting",
+   "date": "2026-12-14",
+   "period": "development 2024-01-05 to 2025-09-25; robustness 2019-01-13 to 2020-12-01",
+   "sample": "106 and 126 trades",
+   "figures": [
+    {
+     "name": "2024-2025, mean net",
+     "value": "+0.46",
+     "unit": "R"
+    },
+    {
+     "name": "2019-2020, mean net",
+     "value": "+0.19",
+     "unit": "R"
+    },
+    {
+     "name": "2019-2020, mean net, combined stress",
+     "value": "+0.07",
+     "unit": "R"
+    },
+    {
+     "name": "2019-2020, profit factor",
+     "value": "1.27",
+     "unit": "ratio"
+    },
+    {
+     "name": "2019-2020, smallest advantage the sample could show",
+     "value": "0.67",
+     "unit": "R"
+    }
+   ],
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "H1"
+   ],
+   "mechanism_terms": [
+    "breakout",
+    "volatility_compression",
+    "trend_following"
+   ],
+   "limits": [
+    "Chosen from 125 screened members on the years 2024-2025.",
+    "The result before spread and slippage is not recorded."
+   ],
+   "does_not_say": [
+    "It does not show that the mechanism has no advantage: the sample was too small.",
+    "Nothing about H4 or about a version closed at the end of the day."
+   ],
+   "related": [
+    "research-method.study-inventory",
+    "strategy-factory.fs1-factors",
+    "strategy-factory.b3-h5-compression-breakout"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_STUDY_INVENTORY.md",
+     "section": "4. Group 3: the one version looked at, 9eb2ce6a (closed)",
+     "quote": "G2 is the only reason for the recorded FAIL.",
+     "hash_of": "section",
+     "sha256": "684c5b6a8d445863f8e72165def736d0f967c85903fbd8e222a70180282173e5"
+    },
+    {
+     "path": "docs/phase-3/SF_STUDY_INVENTORY.md",
+     "section": "4. Group 3: the one version looked at, 9eb2ce6a (closed)",
+     "quote": "Further research on it is not justified.",
+     "hash_of": "section",
+     "sha256": "684c5b6a8d445863f8e72165def736d0f967c85903fbd8e222a70180282173e5"
     }
    ]
   }
