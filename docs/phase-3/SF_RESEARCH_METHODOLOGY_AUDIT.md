@@ -27,7 +27,7 @@ The 7.7 years are the history of the LAB. The two development periods registered
 
 * "About 2" is therefore the ratio that passes **half of the time**, and a lower bound: it assumes that the trials differ by chance only.
 * The gate lets a programme without any skill pass in **0.02 %** of the cases, not in 5 %. That is about 200 times stricter than its label suggests. With realistic heavy-tailed returns a true ratio of 1.0 passes in 0.9 %, 1.5 in 15 %, 2.0 in 60 % of the cases.
-* **Bad losers raise the bar for new ideas.** The formula adds the spread between all recorded trials. If a tenth of them were real losers at -2, the needed ratio would go from 1.9 to 3.2. The value in production is in none of our documents; the code treats a trial without a recorded length as free of noise, which can only raise it.
+* **Bad losers raise the bar for new ideas.** The formula adds the spread between all recorded trials. If a tenth of them were real losers at -2, the needed ratio would go from 1.9 to 3.2. The value in production was in none of our documents (**read on 2027-01-02, after this audit: the needed ratio is 5.5**, [method 3](SF_RESEARCH_METHODOLOGY_V3.md), section 2); the code treats a trial without a recorded length as free of noise, which can only raise it.
 
 ## 3. The six questions
 

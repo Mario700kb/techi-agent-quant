@@ -1,0 +1,626 @@
+{
+ "scenarios": {
+  "10_overfit_500": {
+   "worlds": 20000,
+   "naive": 0.4544,
+   "g4_measured": 0.0,
+   "g4_chance": 0.0,
+   "explored_sharpe": 0.696,
+   "true_sharpe_confirmation": 0.0,
+   "P": {
+    "GO": 0.0029,
+    "NO_GO": 0.11285,
+    "INCONCLUSIVE": 0.88425,
+    "g4c_same_last_day": 0.004,
+    "mean_sessions": 499.3
+   },
+   "HP": {
+    "GO": 0.0031,
+    "NO_GO": 0.16265,
+    "INCONCLUSIVE": 0.83425,
+    "g4c_same_last_day": 0.0045,
+    "mean_sessions": 883.0
+   }
+  },
+  "14_cost_0": {
+   "worlds": 4000,
+   "naive": 0.98125,
+   "g4_measured": 0.0,
+   "g4_chance": 0.03075,
+   "explored_sharpe": 1.517,
+   "true_sharpe_confirmation": 1.0,
+   "P": {
+    "GO": 0.09275,
+    "NO_GO": 0.0025,
+    "INCONCLUSIVE": 0.90475,
+    "g4c_same_last_day": 0.11275,
+    "mean_sessions": 500.8
+   },
+   "HP": {
+    "GO": 0.192,
+    "NO_GO": 0.00125,
+    "INCONCLUSIVE": 0.80675,
+    "g4c_same_last_day": 0.22275,
+    "mean_sessions": 880.1
+   }
+  },
+  "14_cost_0.5": {
+   "worlds": 4000,
+   "naive": 0.793,
+   "g4_measured": 0.0,
+   "g4_chance": 0.00025,
+   "explored_sharpe": 1.019,
+   "true_sharpe_confirmation": 0.5,
+   "P": {
+    "GO": 0.01875,
+    "NO_GO": 0.0265,
+    "INCONCLUSIVE": 0.95475,
+    "g4c_same_last_day": 0.0245,
+    "mean_sessions": 503.1
+   },
+   "HP": {
+    "GO": 0.0355,
+    "NO_GO": 0.026,
+    "INCONCLUSIVE": 0.9385,
+    "g4c_same_last_day": 0.044,
+    "mean_sessions": 891.4
+   }
+  },
+  "14_cost_1.0": {
+   "worlds": 20000,
+   "naive": 0.2697,
+   "g4_measured": 0.0,
+   "g4_chance": 0.0,
+   "explored_sharpe": 0.513,
+   "true_sharpe_confirmation": 0.0,
+   "P": {
+    "GO": 0.00265,
+    "NO_GO": 0.1083,
+    "INCONCLUSIVE": 0.88905,
+    "g4c_same_last_day": 0.00335,
+    "mean_sessions": 499.2
+   },
+   "HP": {
+    "GO": 0.0031,
+    "NO_GO": 0.15715,
+    "INCONCLUSIVE": 0.83975,
+    "g4c_same_last_day": 0.00435,
+    "mean_sessions": 883.2
+   }
+  },
+  "14_cost_1.5": {
+   "worlds": 4000,
+   "naive": 0.02925,
+   "g4_measured": 0.0,
+   "g4_chance": 0.0,
+   "explored_sharpe": 0.018,
+   "true_sharpe_confirmation": -0.5,
+   "P": {
+    "GO": 0.00025,
+    "NO_GO": 0.29575,
+    "INCONCLUSIVE": 0.704,
+    "g4c_same_last_day": 0.0005,
+    "mean_sessions": 488.7
+   },
+   "HP": {
+    "GO": 0.00025,
+    "NO_GO": 0.473,
+    "INCONCLUSIVE": 0.52675,
+    "g4c_same_last_day": 0.0005,
+    "mean_sessions": 841.6
+   }
+  },
+  "1_none": {
+   "worlds": 20000,
+   "naive": 0.27475,
+   "g4_measured": 0.0,
+   "g4_chance": 0.0,
+   "explored_sharpe": 0.513,
+   "true_sharpe_confirmation": 0.0,
+   "P": {
+    "GO": 0.0025,
+    "NO_GO": 0.10605,
+    "INCONCLUSIVE": 0.89145,
+    "g4c_same_last_day": 0.0036,
+    "mean_sessions": 499.1
+   },
+   "HP": {
+    "GO": 0.00275,
+    "NO_GO": 0.1573,
+    "INCONCLUSIVE": 0.83995,
+    "g4c_same_last_day": 0.0045,
+    "mean_sessions": 883.7
+   }
+  },
+  "2_sharpe_0.3": {
+   "worlds": 4000,
+   "naive": 0.603,
+   "g4_measured": 0.0,
+   "g4_chance": 0.0,
+   "explored_sharpe": 0.82,
+   "true_sharpe_confirmation": 0.3,
+   "P": {
+    "GO": 0.0095,
+    "NO_GO": 0.04925,
+    "INCONCLUSIVE": 0.94125,
+    "g4c_same_last_day": 0.01075,
+    "mean_sessions": 501.0
+   },
+   "HP": {
+    "GO": 0.014,
+    "NO_GO": 0.055,
+    "INCONCLUSIVE": 0.931,
+    "g4c_same_last_day": 0.02025,
+    "mean_sessions": 890.6
+   }
+  },
+  "3_sharpe_0.5": {
+   "worlds": 4000,
+   "naive": 0.79175,
+   "g4_measured": 0.0,
+   "g4_chance": 0.0005,
+   "explored_sharpe": 1.023,
+   "true_sharpe_confirmation": 0.5,
+   "P": {
+    "GO": 0.01775,
+    "NO_GO": 0.02475,
+    "INCONCLUSIVE": 0.9575,
+    "g4c_same_last_day": 0.0235,
+    "mean_sessions": 502.4
+   },
+   "HP": {
+    "GO": 0.03075,
+    "NO_GO": 0.02175,
+    "INCONCLUSIVE": 0.9475,
+    "g4c_same_last_day": 0.0395,
+    "mean_sessions": 891.4
+   }
+  },
+  "4_sharpe_1.0": {
+   "worlds": 4000,
+   "naive": 0.97875,
+   "g4_measured": 0.0,
+   "g4_chance": 0.03175,
+   "explored_sharpe": 1.528,
+   "true_sharpe_confirmation": 1.0,
+   "P": {
+    "GO": 0.076,
+    "NO_GO": 0.00375,
+    "INCONCLUSIVE": 0.92025,
+    "g4c_same_last_day": 0.0985,
+    "mean_sessions": 500.9
+   },
+   "HP": {
+    "GO": 0.1865,
+    "NO_GO": 0.001,
+    "INCONCLUSIVE": 0.8125,
+    "g4c_same_last_day": 0.2215,
+    "mean_sessions": 881.1
+   }
+  },
+  "5_sharpe_1.5": {
+   "worlds": 4000,
+   "naive": 0.99925,
+   "g4_measured": 0.0,
+   "g4_chance": 0.30225,
+   "explored_sharpe": 2.026,
+   "true_sharpe_confirmation": 1.5,
+   "P": {
+    "GO": 0.2545,
+    "NO_GO": 0.00025,
+    "INCONCLUSIVE": 0.74525,
+    "g4c_same_last_day": 0.29075,
+    "mean_sessions": 491.9
+   },
+   "HP": {
+    "GO": 0.51525,
+    "NO_GO": 0.0,
+    "INCONCLUSIVE": 0.48475,
+    "g4c_same_last_day": 0.5585,
+    "mean_sessions": 834.2
+   }
+  },
+  "6_sharpe_2.0": {
+   "worlds": 4000,
+   "naive": 0.99975,
+   "g4_measured": 0.0,
+   "g4_chance": 0.77175,
+   "explored_sharpe": 2.529,
+   "true_sharpe_confirmation": 2.0,
+   "P": {
+    "GO": 0.50675,
+    "NO_GO": 0.00025,
+    "INCONCLUSIVE": 0.493,
+    "g4c_same_last_day": 0.54675,
+    "mean_sessions": 472.2
+   },
+   "HP": {
+    "GO": 0.81525,
+    "NO_GO": 0.0,
+    "INCONCLUSIVE": 0.18475,
+    "g4c_same_last_day": 0.84375,
+    "mean_sessions": 740.7
+   }
+  },
+  "7_one_good_of_50": {
+   "worlds": 4000,
+   "naive": 0.9525,
+   "g4_measured": 0.0,
+   "g4_chance": 0.05275,
+   "explored_sharpe": 1.505,
+   "true_sharpe_confirmation": 1.5,
+   "P": {
+    "GO": 0.268,
+    "NO_GO": 0.0005,
+    "INCONCLUSIVE": 0.7315,
+    "g4c_same_last_day": 0.3055,
+    "mean_sessions": 492.8
+   },
+   "HP": {
+    "GO": 0.521,
+    "NO_GO": 0.0,
+    "INCONCLUSIVE": 0.479,
+    "g4c_same_last_day": 0.56725,
+    "mean_sessions": 833.2
+   }
+  },
+  "8a_edge_gone": {
+   "worlds": 20000,
+   "naive": 0.999,
+   "g4_measured": 0.0,
+   "g4_chance": 0.3079,
+   "explored_sharpe": 2.03,
+   "true_sharpe_confirmation": 0.0,
+   "P": {
+    "GO": 0.00265,
+    "NO_GO": 0.11045,
+    "INCONCLUSIVE": 0.8869,
+    "g4c_same_last_day": 0.0037,
+    "mean_sessions": 499.6
+   },
+   "HP": {
+    "GO": 0.0031,
+    "NO_GO": 0.1615,
+    "INCONCLUSIVE": 0.8354,
+    "g4c_same_last_day": 0.00485,
+    "mean_sessions": 882.4
+   }
+  },
+  "8b_volatility_doubles": {
+   "worlds": 20000,
+   "naive": 0.2733,
+   "g4_measured": 0.0,
+   "g4_chance": 0.0,
+   "explored_sharpe": 0.515,
+   "true_sharpe_confirmation": 0.0,
+   "P": {
+    "GO": 0.0023,
+    "NO_GO": 0.07115,
+    "INCONCLUSIVE": 0.92655,
+    "g4c_same_last_day": 0.00325,
+    "mean_sessions": 500.0
+   },
+   "HP": {
+    "GO": 0.0027,
+    "NO_GO": 0.0828,
+    "INCONCLUSIVE": 0.9145,
+    "g4c_same_last_day": 0.0039,
+    "mean_sessions": 889.0
+   }
+  },
+  "8c_half_years_2_or_0": {
+   "worlds": 4000,
+   "naive": 0.97975,
+   "g4_measured": 0.0,
+   "g4_chance": 0.034,
+   "explored_sharpe": 1.517,
+   "true_sharpe_confirmation": 1.009,
+   "P": {
+    "GO": 0.1415,
+    "NO_GO": 0.01475,
+    "INCONCLUSIVE": 0.84375,
+    "g4c_same_last_day": 0.15175,
+    "mean_sessions": 494.9
+   },
+   "HP": {
+    "GO": 0.232,
+    "NO_GO": 0.0085,
+    "INCONCLUSIVE": 0.7595,
+    "g4c_same_last_day": 0.252,
+    "mean_sessions": 866.3
+   }
+  },
+  "8d_half_years_plus_minus": {
+   "worlds": 20000,
+   "naive": 0.27525,
+   "g4_measured": 0.0,
+   "g4_chance": 0.0,
+   "explored_sharpe": 0.516,
+   "true_sharpe_confirmation": -0.004,
+   "P": {
+    "GO": 0.0332,
+    "NO_GO": 0.2118,
+    "INCONCLUSIVE": 0.755,
+    "g4c_same_last_day": 0.0325,
+    "mean_sessions": 477.5
+   },
+   "HP": {
+    "GO": 0.03015,
+    "NO_GO": 0.2379,
+    "INCONCLUSIVE": 0.73195,
+    "g4c_same_last_day": 0.02915,
+    "mean_sessions": 852.5
+   }
+  },
+  "9_ar0.1_none": {
+   "worlds": 20000,
+   "naive": 0.28515,
+   "g4_measured": 0.0,
+   "g4_chance": 0.0,
+   "explored_sharpe": 0.57,
+   "true_sharpe_confirmation": 0.0,
+   "P": {
+    "GO": 0.0032,
+    "NO_GO": 0.11965,
+    "INCONCLUSIVE": 0.87715,
+    "g4c_same_last_day": 0.0043,
+    "mean_sessions": 497.8
+   },
+   "HP": {
+    "GO": 0.00335,
+    "NO_GO": 0.171,
+    "INCONCLUSIVE": 0.82565,
+    "g4c_same_last_day": 0.0044,
+    "mean_sessions": 881.3
+   }
+  },
+  "9_ar0.1_sharpe_1.5": {
+   "worlds": 4000,
+   "naive": 0.99925,
+   "g4_measured": 0.0,
+   "g4_chance": 0.51775,
+   "explored_sharpe": 2.241,
+   "true_sharpe_confirmation": 1.5,
+   "P": {
+    "GO": 0.26825,
+    "NO_GO": 0.00025,
+    "INCONCLUSIVE": 0.7315,
+    "g4c_same_last_day": 0.301,
+    "mean_sessions": 490.7
+   },
+   "HP": {
+    "GO": 0.53,
+    "NO_GO": 0.0,
+    "INCONCLUSIVE": 0.47,
+    "g4c_same_last_day": 0.56875,
+    "mean_sessions": 828.5
+   }
+  },
+  "9_ar0.3_none": {
+   "worlds": 20000,
+   "naive": 0.28375,
+   "g4_measured": 0.0,
+   "g4_chance": 0.0015,
+   "explored_sharpe": 0.7,
+   "true_sharpe_confirmation": 0.0,
+   "P": {
+    "GO": 0.003,
+    "NO_GO": 0.1209,
+    "INCONCLUSIVE": 0.8761,
+    "g4c_same_last_day": 0.0037,
+    "mean_sessions": 497.9
+   },
+   "HP": {
+    "GO": 0.0034,
+    "NO_GO": 0.1682,
+    "INCONCLUSIVE": 0.8284,
+    "g4c_same_last_day": 0.00465,
+    "mean_sessions": 881.5
+   }
+  }
+ },
+ "levels": {
+  "a2": 0.007599088773175335,
+  "programme_2_to_13": 0.017353090609828408
+ },
+ "programme": {
+  "0.0": {
+   "worlds": 20000,
+   "any_false": 0.00555,
+   "se": 0.0005253188317583903,
+   "by_claim": [
+    57,
+    25,
+    10,
+    3,
+    2,
+    6,
+    3,
+    2,
+    0,
+    0,
+    3,
+    1
+   ]
+  },
+  "0.1": {
+   "worlds": 20000,
+   "any_false": 0.006,
+   "se": 0.0005460769176590419,
+   "by_claim": [
+    58,
+    34,
+    10,
+    11,
+    2,
+    4,
+    2,
+    0,
+    1,
+    0,
+    0,
+    0
+   ]
+  }
+ },
+ "misuse": {
+  "worlds": 4000,
+  "12_reuse_first_claim": 0.01975,
+  "12_reuse_programme": 0.035,
+  "13_look_every_5_sessions": 0.025
+ },
+ "criteria": {
+  "C1": {
+   "0.0": {
+    "rate": 0.00555,
+    "limit": 0.019199815324349525,
+    "ok": true
+   },
+   "0.1": {
+    "rate": 0.006,
+    "limit": 0.019199815324349525,
+    "ok": true
+   }
+  },
+  "C2": {
+   "1_none P": {
+    "rate": 0.0025,
+    "ok": true
+   },
+   "1_none HP": {
+    "rate": 0.00275,
+    "ok": true
+   },
+   "8a_edge_gone P": {
+    "rate": 0.00265,
+    "ok": true
+   },
+   "8a_edge_gone HP": {
+    "rate": 0.0031,
+    "ok": true
+   },
+   "8b_volatility_doubles P": {
+    "rate": 0.0023,
+    "ok": true
+   },
+   "8b_volatility_doubles HP": {
+    "rate": 0.0027,
+    "ok": true
+   },
+   "9_ar0.1_none P": {
+    "rate": 0.0032,
+    "ok": true
+   },
+   "9_ar0.1_none HP": {
+    "rate": 0.00335,
+    "ok": true
+   },
+   "9_ar0.3_none P": {
+    "rate": 0.003,
+    "ok": true
+   },
+   "9_ar0.3_none HP": {
+    "rate": 0.0034,
+    "ok": true
+   },
+   "10_overfit_500 P": {
+    "rate": 0.0029,
+    "ok": true
+   },
+   "10_overfit_500 HP": {
+    "rate": 0.0031,
+    "ok": true
+   },
+   "14_cost_1.0 P": {
+    "rate": 0.00265,
+    "ok": true
+   },
+   "14_cost_1.0 HP": {
+    "rate": 0.0031,
+    "ok": true
+   }
+  },
+  "C2_limit": 0.008827204616489209,
+  "C3": {
+   "3_sharpe_0.5 P": {
+    "rate": 0.02475,
+    "ok": true
+   },
+   "3_sharpe_0.5 HP": {
+    "rate": 0.02175,
+    "ok": true
+   },
+   "4_sharpe_1.0 P": {
+    "rate": 0.00375,
+    "ok": true
+   },
+   "4_sharpe_1.0 HP": {
+    "rate": 0.001,
+    "ok": true
+   },
+   "5_sharpe_1.5 P": {
+    "rate": 0.00025,
+    "ok": true
+   },
+   "5_sharpe_1.5 HP": {
+    "rate": 0.0,
+    "ok": true
+   },
+   "6_sharpe_2.0 P": {
+    "rate": 0.00025,
+    "ok": true
+   },
+   "6_sharpe_2.0 HP": {
+    "rate": 0.0,
+    "ok": true
+   },
+   "9_ar0.1_sharpe_1.5 P": {
+    "rate": 0.00025,
+    "ok": true
+   },
+   "9_ar0.1_sharpe_1.5 HP": {
+    "rate": 0.0,
+    "ok": true
+   },
+   "14_cost_0 P": {
+    "rate": 0.0025,
+    "ok": true
+   },
+   "14_cost_0 HP": {
+    "rate": 0.00125,
+    "ok": true
+   },
+   "14_cost_0.5 P": {
+    "rate": 0.0265,
+    "ok": true
+   },
+   "14_cost_0.5 HP": {
+    "rate": 0.026,
+    "ok": true
+   }
+  },
+  "C4": {
+   "5_sharpe_1.5 P": {
+    "loss": 0.0363,
+    "ok": true
+   },
+   "5_sharpe_1.5 HP": {
+    "loss": 0.0433,
+    "ok": true
+   },
+   "6_sharpe_2.0 P": {
+    "loss": 0.04,
+    "ok": true
+   },
+   "6_sharpe_2.0 HP": {
+    "loss": 0.0285,
+    "ok": true
+   }
+  },
+  "C5": {
+   "reuse_programme": 0.035,
+   "peek": 0.025,
+   "ok": true
+  }
+ }
+}

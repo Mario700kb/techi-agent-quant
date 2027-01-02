@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from maq_api.db.models import FactoryTrial, ResearchEvidence
 from maq_api.permissions import Permission
+from maq_api.research import method3
 from maq_api.services import config_versions as cv
 
 KIND: Final = "research_hypothesis"
@@ -63,8 +64,15 @@ def _bad(message: str, field: str) -> cv.VersionError:
 def _study(study: Any) -> None:
     if study is None:
         return
-    if not isinstance(study, dict) or not study or set(study) - {*STUDY_TEXT, "trial_budget"}:
+    if not isinstance(study, dict) or not study or set(study) - {*STUDY_TEXT, "trial_budget", "plan"}:
         raise _bad(f"study: {', '.join(STUDY_TEXT)}, trial_budget", "study")
+    if "plan" in study:  # OD-70: useful effect, power and looks; not open yet
+        if not method3.ACTIVATED:
+            raise _bad("study.plan: research method 3 is not active", "study")
+        try:
+            method3.parse(study["plan"])
+        except (TypeError, ValueError) as error:
+            raise _bad(f"study.plan: {error}", "study") from None
     for name, limit in STUDY_TEXT.items():
         if name in study and (not isinstance(study[name], str) or not study[name].strip() or len(study[name]) > limit):
             raise _bad(f"study.{name}: 1..{limit} characters", "study")

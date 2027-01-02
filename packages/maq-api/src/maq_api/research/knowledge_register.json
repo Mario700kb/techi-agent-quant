@@ -4087,6 +4087,54 @@
      "sha256": "1a4741d5d5b280bc38da0e9c2ee424cc67f30ad9b5bc76ca4c88c43967f77448"
     }
    ]
+  },
+  {
+   "id": "research-method.method-3",
+   "title": "Research method 3: three verdicts and one frozen candidate",
+   "family": "edge_discovery",
+   "class": "specification",
+   "status": "NOT_APPLICABLE",
+   "status_text": "Built and tested in LAB, not active. A study ends GO, NO-GO (a useful effect is excluded) or INCONCLUSIVE; one frozen candidate is judged on days nobody used, with a count of confirmations of its own. With the real spread of the recorded trials G4 asks for a yearly Sharpe ratio of 5.5. Five decisions wait for the operator.",
+   "date": "2027-01-02",
+   "instrument": "XAUUSD",
+   "mechanism_terms": [],
+   "limits": [
+    "Synthetic returns only.",
+    "Slowly changing conditions give a false GO 4 to 17 times as often as the level says; no test on two years can repair that.",
+    "Only for strategies whose rules limit the loss of one session to two spreads; a NO-GO also needs a limit of three spreads on the gain.",
+    "No record of claims is built; G4 is still required for qualification."
+   ],
+   "does_not_say": [
+    "No recorded verdict was judged again and no gate was changed.",
+    "There is no candidate for it today."
+   ],
+   "related": [
+    "research-method.audit-2027-01",
+    "edge-discovery.cycle-3"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_RESEARCH_METHODOLOGY_V3.md",
+     "section": "1. The answer",
+     "quote": "There is no candidate to use it on today.",
+     "hash_of": "section",
+     "sha256": "4fc8db09a2d68a8f1122628b3f59caab368f2e7a28144f12a5e159242f3d5eb0"
+    },
+    {
+     "path": "docs/phase-3/SF_RESEARCH_METHODOLOGY_V3.md",
+     "section": "2. What the recorded trials say (one read-only look, 2027-01-02)",
+     "quote": "The losers set the bar, not the number of trials.",
+     "hash_of": "section",
+     "sha256": "e837b399611f923d114745863fd38a4b095fc8a87466c7f18c48987ef4f5266b"
+    },
+    {
+     "path": "docs/phase-3/SF_RESEARCH_METHODOLOGY_V3.md",
+     "section": "9. Decisions for activation",
+     "quote": "None is taken.",
+     "hash_of": "section",
+     "sha256": "1a99dfd857fae41c1420e5168932ce79ec7cfe01bdb4e7a5d48864cee0c9f776"
+    }
+   ]
   }
  ]
 }

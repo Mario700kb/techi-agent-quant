@@ -1,0 +1,750 @@
+{
+ "part_A": {
+  "daily_0.5": {
+   "win_rate": 0.4185,
+   "worst_session_in_spreads": 1.209,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 0.00025
+   },
+   "P": {
+    "GO": {
+     "rate": 0.01725,
+     "se": 0.00206
+    },
+    "NO_GO": {
+     "rate": 0.029,
+     "se": 0.00265
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.029,
+     "se": 0.00265
+    },
+    "NO_GO": {
+     "rate": 0.02975,
+     "se": 0.00269
+    }
+   }
+  },
+  "daily_0": {
+   "win_rate": 0.403,
+   "worst_session_in_spreads": 1.216,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 3e-05
+   },
+   "P": {
+    "GO": {
+     "rate": 0.00282,
+     "se": 0.00027
+    },
+    "NO_GO": {
+     "rate": 0.1121,
+     "se": 0.00158
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.00272,
+     "se": 0.00026
+    },
+    "NO_GO": {
+     "rate": 0.15948,
+     "se": 0.00183
+    }
+   }
+  },
+  "daily_1.5": {
+   "win_rate": 0.45,
+   "worst_session_in_spreads": 1.199,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 0.00025
+   },
+   "P": {
+    "GO": {
+     "rate": 0.23425,
+     "se": 0.0067
+    },
+    "NO_GO": {
+     "rate": 0.0,
+     "se": 0.00025
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.5105,
+     "se": 0.0079
+    },
+    "NO_GO": {
+     "rate": 0.0,
+     "se": 0.00025
+    }
+   }
+  },
+  "daily_1": {
+   "win_rate": 0.4342,
+   "worst_session_in_spreads": 1.204,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 0.00025
+   },
+   "P": {
+    "GO": {
+     "rate": 0.0735,
+     "se": 0.00413
+    },
+    "NO_GO": {
+     "rate": 0.00425,
+     "se": 0.00103
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.1765,
+     "se": 0.00603
+    },
+    "NO_GO": {
+     "rate": 0.0025,
+     "se": 0.00079
+    }
+   }
+  },
+  "daily_2": {
+   "win_rate": 0.4659,
+   "worst_session_in_spreads": 1.196,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 0.00025
+   },
+   "P": {
+    "GO": {
+     "rate": 0.482,
+     "se": 0.0079
+    },
+    "NO_GO": {
+     "rate": 0.0,
+     "se": 0.00025
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.823,
+     "se": 0.00603
+    },
+    "NO_GO": {
+     "rate": 0.0,
+     "se": 0.00025
+    }
+   }
+  },
+  "sparse_0.5": {
+   "win_rate": 0.36,
+   "worst_session_in_spreads": 1.638,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 0.00025
+   },
+   "P": {
+    "GO": {
+     "rate": 0.01475,
+     "se": 0.00191
+    },
+    "NO_GO": {
+     "rate": 0.02975,
+     "se": 0.00269
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.0305,
+     "se": 0.00272
+    },
+    "NO_GO": {
+     "rate": 0.03125,
+     "se": 0.00275
+    }
+   }
+  },
+  "sparse_0": {
+   "win_rate": 0.3361,
+   "worst_session_in_spreads": 1.666,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 3e-05
+   },
+   "P": {
+    "GO": {
+     "rate": 0.00205,
+     "se": 0.00023
+    },
+    "NO_GO": {
+     "rate": 0.11355,
+     "se": 0.00159
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.0026,
+     "se": 0.00025
+    },
+    "NO_GO": {
+     "rate": 0.166,
+     "se": 0.00186
+    }
+   }
+  },
+  "sparse_1.5": {
+   "win_rate": 0.4101,
+   "worst_session_in_spreads": 1.589,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 0.00025
+   },
+   "P": {
+    "GO": {
+     "rate": 0.21025,
+     "se": 0.00644
+    },
+    "NO_GO": {
+     "rate": 0.0005,
+     "se": 0.00035
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.5025,
+     "se": 0.00791
+    },
+    "NO_GO": {
+     "rate": 0.0,
+     "se": 0.00025
+    }
+   }
+  },
+  "sparse_1": {
+   "win_rate": 0.3847,
+   "worst_session_in_spreads": 1.612,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 0.00025
+   },
+   "P": {
+    "GO": {
+     "rate": 0.06825,
+     "se": 0.00399
+    },
+    "NO_GO": {
+     "rate": 0.00425,
+     "se": 0.00103
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.17225,
+     "se": 0.00597
+    },
+    "NO_GO": {
+     "rate": 0.0035,
+     "se": 0.00093
+    }
+   }
+  },
+  "sparse_2": {
+   "win_rate": 0.4361,
+   "worst_session_in_spreads": 1.568,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 0.00025
+   },
+   "P": {
+    "GO": {
+     "rate": 0.47675,
+     "se": 0.0079
+    },
+    "NO_GO": {
+     "rate": 0.0,
+     "se": 0.00025
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.83975,
+     "se": 0.0058
+    },
+    "NO_GO": {
+     "rate": 0.0,
+     "se": 0.00025
+    }
+   }
+  },
+  "three_0.5": {
+   "win_rate": 0.5151,
+   "worst_session_in_spreads": 1.102,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 0.00025
+   },
+   "P": {
+    "GO": {
+     "rate": 0.0135,
+     "se": 0.00182
+    },
+    "NO_GO": {
+     "rate": 0.03925,
+     "se": 0.00307
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.029,
+     "se": 0.00265
+    },
+    "NO_GO": {
+     "rate": 0.03225,
+     "se": 0.00279
+    }
+   }
+  },
+  "three_0": {
+   "win_rate": 0.5031,
+   "worst_session_in_spreads": 1.124,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 3e-05
+   },
+   "P": {
+    "GO": {
+     "rate": 0.0023,
+     "se": 0.00024
+    },
+    "NO_GO": {
+     "rate": 0.1223,
+     "se": 0.00164
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.00243,
+     "se": 0.00025
+    },
+    "NO_GO": {
+     "rate": 0.17028,
+     "se": 0.00188
+    }
+   }
+  },
+  "three_1.5": {
+   "win_rate": 0.5394,
+   "worst_session_in_spreads": 1.06,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 0.00025
+   },
+   "P": {
+    "GO": {
+     "rate": 0.21925,
+     "se": 0.00654
+    },
+    "NO_GO": {
+     "rate": 0.00075,
+     "se": 0.00043
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.50675,
+     "se": 0.0079
+    },
+    "NO_GO": {
+     "rate": 0.0,
+     "se": 0.00025
+    }
+   }
+  },
+  "three_1": {
+   "win_rate": 0.5272,
+   "worst_session_in_spreads": 1.08,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 0.00025
+   },
+   "P": {
+    "GO": {
+     "rate": 0.06475,
+     "se": 0.00389
+    },
+    "NO_GO": {
+     "rate": 0.00775,
+     "se": 0.00139
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.1735,
+     "se": 0.00599
+    },
+    "NO_GO": {
+     "rate": 0.002,
+     "se": 0.00071
+    }
+   }
+  },
+  "three_2": {
+   "win_rate": 0.5517,
+   "worst_session_in_spreads": 1.041,
+   "refused_at_start": {
+    "rate": 0.0,
+    "se": 0.00025
+   },
+   "P": {
+    "GO": {
+     "rate": 0.46925,
+     "se": 0.00789
+    },
+    "NO_GO": {
+     "rate": 0.0,
+     "se": 0.00025
+    }
+   },
+   "HP": {
+    "GO": {
+     "rate": 0.8275,
+     "se": 0.00597
+    },
+    "NO_GO": {
+     "rate": 0.0,
+     "se": 0.00025
+    }
+   }
+  },
+  "start": {
+   "plan_1_returns_with_an_explored_loss_beyond_2_spreads": {
+    "rate": 1.0,
+    "se": 0.00025
+   }
+  }
+ },
+ "part_B": {
+  "2": {
+   "P_active_1.0": {
+    "rate": 0.03515,
+    "se": 0.0013,
+    "gain_frequency": 0.2051,
+    "loss": 0.4765
+   },
+   "HP_active_1.0": {
+    "rate": 0.0314,
+    "se": 0.00123,
+    "gain_frequency": 0.2051,
+    "loss": 0.4765
+   },
+   "P_active_0.25": {
+    "rate": 0.02495,
+    "se": 0.0011,
+    "gain_frequency": 0.1329,
+    "loss": 2.0021
+   },
+   "HP_active_0.25": {
+    "rate": 0.02525,
+    "se": 0.00111,
+    "gain_frequency": 0.1329,
+    "loss": 2.0021
+   },
+   "limit": 0.05308220700148449,
+   "ok": true
+  },
+  "3": {
+   "P_active_1.0": {
+    "rate": 0.0489,
+    "se": 0.00152,
+    "gain_frequency": 0.1019,
+    "loss": 0.3054
+   },
+   "HP_active_1.0": {
+    "rate": 0.037,
+    "se": 0.00133,
+    "gain_frequency": 0.1019,
+    "loss": 0.3054
+   },
+   "P_active_0.25": {
+    "rate": 0.0314,
+    "se": 0.00123,
+    "gain_frequency": 0.0814,
+    "loss": 1.2617
+   },
+   "HP_active_0.25": {
+    "rate": 0.03135,
+    "se": 0.00123,
+    "gain_frequency": 0.0814,
+    "loss": 1.2617
+   },
+   "limit": 0.05308220700148449,
+   "ok": true
+  },
+  "4": {
+   "P_active_1.0": {
+    "rate": 0.05685,
+    "se": 0.00164,
+    "gain_frequency": 0.0597,
+    "loss": 0.2205
+   },
+   "HP_active_1.0": {
+    "rate": 0.03955,
+    "se": 0.00138,
+    "gain_frequency": 0.0597,
+    "loss": 0.2205
+   },
+   "P_active_0.25": {
+    "rate": 0.03995,
+    "se": 0.00138,
+    "gain_frequency": 0.0525,
+    "loss": 0.9035
+   },
+   "HP_active_0.25": {
+    "rate": 0.0393,
+    "se": 0.00137,
+    "gain_frequency": 0.0525,
+    "loss": 0.9035
+   },
+   "limit": 0.05308220700148449,
+   "ok": false
+  },
+  "5": {
+   "P_active_1.0": {
+    "rate": 0.0951,
+    "se": 0.00207,
+    "gain_frequency": 0.0389,
+    "loss": 0.1698
+   },
+   "HP_active_1.0": {
+    "rate": 0.0536,
+    "se": 0.00159,
+    "gain_frequency": 0.0389,
+    "loss": 0.1698
+   },
+   "P_active_0.25": {
+    "rate": 0.04415,
+    "se": 0.00145,
+    "gain_frequency": 0.0359,
+    "loss": 0.6922
+   },
+   "HP_active_0.25": {
+    "rate": 0.04585,
+    "se": 0.00148,
+    "gain_frequency": 0.0359,
+    "loss": 0.6922
+   },
+   "limit": 0.05308220700148449,
+   "ok": false
+  },
+  "6": {
+   "P_active_1.0": {
+    "rate": 0.09795,
+    "se": 0.0021,
+    "gain_frequency": 0.0273,
+    "loss": 0.136
+   },
+   "HP_active_1.0": {
+    "rate": 0.0632,
+    "se": 0.00172,
+    "gain_frequency": 0.0273,
+    "loss": 0.136
+   },
+   "P_active_0.25": {
+    "rate": 0.05175,
+    "se": 0.00157,
+    "gain_frequency": 0.0259,
+    "loss": 0.553
+   },
+   "HP_active_0.25": {
+    "rate": 0.05525,
+    "se": 0.00162,
+    "gain_frequency": 0.0259,
+    "loss": 0.553
+   },
+   "limit": 0.05308220700148449,
+   "ok": false
+  },
+  "8": {
+   "P_active_1.0": {
+    "rate": 0.1754,
+    "se": 0.00269,
+    "gain_frequency": 0.0155,
+    "loss": 0.094
+   },
+   "HP_active_1.0": {
+    "rate": 0.07615,
+    "se": 0.00188,
+    "gain_frequency": 0.0155,
+    "loss": 0.094
+   },
+   "P_active_0.25": {
+    "rate": 0.06785,
+    "se": 0.00178,
+    "gain_frequency": 0.0151,
+    "loss": 0.3805
+   },
+   "HP_active_0.25": {
+    "rate": 0.06965,
+    "se": 0.0018,
+    "gain_frequency": 0.0151,
+    "loss": 0.3805
+   },
+   "limit": 0.05308220700148449,
+   "ok": false
+  }
+ },
+ "confirmation_B_3": {
+  "2": {
+   "P_active_1.0": {
+    "rate": 0.0483,
+    "se": 0.00152,
+    "gain_frequency": 0.1019,
+    "loss": 0.3054
+   },
+   "HP_active_1.0": {
+    "rate": 0.03495,
+    "se": 0.0013,
+    "gain_frequency": 0.1019,
+    "loss": 0.3054
+   },
+   "P_active_0.25": {
+    "rate": 0.03225,
+    "se": 0.00125,
+    "gain_frequency": 0.0814,
+    "loss": 1.2617
+   },
+   "HP_active_0.25": {
+    "rate": 0.03255,
+    "se": 0.00125,
+    "gain_frequency": 0.0814,
+    "loss": 1.2617
+   },
+   "limit": 0.05308220700148449,
+   "ok": true
+  },
+  "3": {
+   "P_active_1.0": {
+    "rate": 0.0508,
+    "se": 0.00155,
+    "gain_frequency": 0.1019,
+    "loss": 0.3054
+   },
+   "HP_active_1.0": {
+    "rate": 0.037,
+    "se": 0.00133,
+    "gain_frequency": 0.1019,
+    "loss": 0.3054
+   },
+   "P_active_0.25": {
+    "rate": 0.0314,
+    "se": 0.00123,
+    "gain_frequency": 0.0814,
+    "loss": 1.2617
+   },
+   "HP_active_0.25": {
+    "rate": 0.03135,
+    "se": 0.00123,
+    "gain_frequency": 0.0814,
+    "loss": 1.2617
+   },
+   "limit": 0.05308220700148449,
+   "ok": true
+  },
+  "4": {
+   "P_active_1.0": {
+    "rate": 0.04615,
+    "se": 0.00148,
+    "gain_frequency": 0.1019,
+    "loss": 0.3054
+   },
+   "HP_active_1.0": {
+    "rate": 0.0354,
+    "se": 0.00131,
+    "gain_frequency": 0.1019,
+    "loss": 0.3054
+   },
+   "P_active_0.25": {
+    "rate": 0.0333,
+    "se": 0.00127,
+    "gain_frequency": 0.0814,
+    "loss": 1.2617
+   },
+   "HP_active_0.25": {
+    "rate": 0.0324,
+    "se": 0.00125,
+    "gain_frequency": 0.0814,
+    "loss": 1.2617
+   },
+   "limit": 0.05308220700148449,
+   "ok": true
+  },
+  "5": {
+   "P_active_1.0": {
+    "rate": 0.0461,
+    "se": 0.00148,
+    "gain_frequency": 0.1019,
+    "loss": 0.3054
+   },
+   "HP_active_1.0": {
+    "rate": 0.03585,
+    "se": 0.00131,
+    "gain_frequency": 0.1019,
+    "loss": 0.3054
+   },
+   "P_active_0.25": {
+    "rate": 0.03075,
+    "se": 0.00122,
+    "gain_frequency": 0.0814,
+    "loss": 1.2617
+   },
+   "HP_active_0.25": {
+    "rate": 0.0324,
+    "se": 0.00125,
+    "gain_frequency": 0.0814,
+    "loss": 1.2617
+   },
+   "limit": 0.05308220700148449,
+   "ok": true
+  },
+  "6": {
+   "P_active_1.0": {
+    "rate": 0.04895,
+    "se": 0.00153,
+    "gain_frequency": 0.1019,
+    "loss": 0.3054
+   },
+   "HP_active_1.0": {
+    "rate": 0.03825,
+    "se": 0.00136,
+    "gain_frequency": 0.1019,
+    "loss": 0.3054
+   },
+   "P_active_0.25": {
+    "rate": 0.0311,
+    "se": 0.00123,
+    "gain_frequency": 0.0814,
+    "loss": 1.2617
+   },
+   "HP_active_0.25": {
+    "rate": 0.03315,
+    "se": 0.00127,
+    "gain_frequency": 0.0814,
+    "loss": 1.2617
+   },
+   "limit": 0.05308220700148449,
+   "ok": true
+  },
+  "all": {
+   "worlds": 100000,
+   "P_active_1.0": 0.04806,
+   "HP_active_1.0": 0.03629,
+   "P_active_0.25": 0.03176,
+   "HP_active_0.25": 0.03237,
+   "limit": 0.051378404875209026
+  }
+ }
+}

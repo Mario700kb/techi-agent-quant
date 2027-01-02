@@ -1171,6 +1171,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-62 | P2 | Research intelligence, cycle 1: data inventory, L1 to L4, MFE/MAE, evidence first | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-29** (operator): developed in LAB; no historical run, collection or purchase; installed the same day (UTC) with v03.43.0-rc1 after the operator's separate approval; [details](#od-62) |
 | OD-63 | P2 | Research access of the assistant (grouped reading, limit of tool calls) and a map of economic feasibility | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-30** (operator): part A installed the same day with v03.44.0-rc1; the map ran once as approved, a diagnosis; [details](#od-63) |
 | OD-68 | P2 | Edge discovery, cycle 3: other information and longer histories | OD-57, OD-64, OD-67 (all stay) | **DIRECTED 2027-01-01** (operator): research in LAB, no change of production. Result: no qualified candidate, nothing to run; [details](#od-68) |
+| OD-70 | P1 | Research method 3: three verdicts, one frozen candidate, a count of confirmations | OD-17, OD-39, OD-40, OD-44, OD-57, OD-DATA-4, OD-69 (all stay) | **DIRECTED 2027-01-02** (operator): developed and tested in LAB, **not activated**; one read of the trial statistics in production. Five decisions wait for the operator; [details](#od-70) |
 | OD-69 | P1 | Audit of the research method | OD-17, OD-39, OD-40, OD-DATA-4, OD-68 (all stay) | **DIRECTED 2027-01-02** (operator): an audit, no change of criteria, no trial, no purchase. Four proposals wait for the operator; [details](#od-69) |
 | OD-67 | P1 | Scalping: end of experiment P6, P7 as a technical experiment only, technical closure and research reorientation | OD-57 (stays), OD-65, OD-66 | **DIRECTED 2026-12-31** (operator): no new variants of breakout, pullback and reversion; documents, tests and packages. P6 stopped and the gateway installed on 2026-12-31. P7 activated by the operator the same day; [details](#od-67) |
 | OD-66 | P1 | Scalping PAPER: the real state of the market instead of a list of holiday dates | OD-52, OD-65 | **DECIDED 2026-12-31** (operator): built for protocols 4 to 7, installed 2026-12-31 with v03.46.0-rc1; [details](#od-66) |
@@ -1942,6 +1943,16 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Built:** [AI_ASSISTANT.md](AI_ASSISTANT.md).
 - **The provider route** was open here and is decided in [OD-59](#od-59).
 - **Installed on 2026-12-28** with [v03.40.0-rc1](../evidence/deploy/V03400_RC1_DEPLOYMENT.json). **Open:** the review of the Figma states.
+
+<a id="od-70"></a>
+### OD-70 · [P1] Research method 3 (2027-01-02)
+
+- **Operator directive (2027-01-02, written):** the proposals of OD-69 may be developed: GO, NO-GO and INCONCLUSIVE for future studies, with the useful effect, the power and the criteria fixed beforehand; one read-only look in production at the statistics of the recorded trials; a confirmation protocol in five stages; synthetic tests with an independent reproduction; the smallest code that is enough. Not allowed: activation, 2022-2023, OD-DATA-4, a change of OD-07, OD-44, OD-57, P7, Intraday or risk, purchases, historical experiments, installation.
+- **The one look in production** (2027-01-02 12:46 UTC, read only, aggregates only): N_sel 4,681; the trials differ by 1.28 in yearly Sharpe ratio beyond chance. So **G4 asks for 5.5 on 7.7 years**, not for about 2 as OD-69 assumed. The losers do it, not the count: 9 % of the trials lie clearly below zero.
+- **Result** ([SF_RESEARCH_METHODOLOGY_V3.md](SF_RESEARCH_METHODOLOGY_V3.md)): method 3 kept all limits fixed beforehand in the simulation. The complete rule finds a true ratio of 1.5 in 21 to 23 % of the cases on two years of new days and in 50 to 51 % with 2022-2023 in front; G4 finds none. Most studies without an advantage end INCONCLUSIVE. An independent program confirmed the test. Two weaknesses came out: rare large losses and gains (closed by limits on what the rules allow in one session, after a first cure failed) and slowly changing conditions (open: false GO 4 to 17 times as often as the level says).
+- **Code:** `research/method3.py` (pure, `ACTIVATED = False`) and the optional `study.plan` of a hypothesis, refused while it is off. No table, route, page or service.
+- **Nothing changed:** gates, counts, recorded verdicts, frozen protocols, production.
+- **Open, none decided:** (A) the three verdicts in every new LAB study; (B) the protocol as the rule of confirmation; (C) what G4 means for a candidate with a GO in stage 4; (D) 2022-2023 through this route only; (E) reading new days from 2026-08-10 on at the looks of a frozen plan.
 
 <a id="od-69"></a>
 ### OD-69 · [P1] Audit of the research method (2027-01-02)

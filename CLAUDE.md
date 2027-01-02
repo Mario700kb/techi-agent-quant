@@ -741,6 +741,8 @@ Doc: `docs/phase-3/A5_RESEARCH_LEARNING_ENGINE.md`.
   answers must cite payload paths; post-mortem outputs quarantined. Tests use fakes; `/research/agents/run` is 403.
 - A hypothesis may be written before a strategy exists (`applies_to` empty while `proposed`); its `study` (criteria, budget of trials, stop rule) is fixed with the first version.
   Its versions are named once, when the test begins; a version that already has a result is refused there, and in `create` when the idea has a `study`.
+- Research method 3 (OD-70, `research/method3.py`, `docs/phase-3/SF_RESEARCH_METHODOLOGY_V3.md`) is off: never flip `ACTIVATED`, never read its verdict in a gate, never judge an old study with it. `PROTOCOL` is frozen by its sha256: another text is a new
+  method. Few sessions with a closed trade, no limit on the gains, missing power or data are INCONCLUSIVE, BLOCKED or NOT_MEASURED, never a NO-GO; k counts claims, never family names.
 - Hypotheses (`services.research_hypotheses`) and the dossier (`GET /research/strategies/{version}`) never promote:
   promotion stays with `factory/promotion`.
 

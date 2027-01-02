@@ -1,0 +1,5 @@
+# Plan 3: a limit on the loss the rules allow (written 2027-01-02 after plan 2 failed, before its first result)
+Plan 2 failed (G1: 28 % false GO; G2: 7.6 % false NO-GO on new days). The guard is not adopted: a loss that has not happened leaves no trace in the data.
+Idea: not a statistic but a condition on the rules. The plan names the largest loss one session can have by its rules, and it may be at most c times the spread of a session. A larger loss can then not be rare: with a mean of zero and a loss of c spreads its frequency is 1 / (1 + c^2).
+Worst shape for a given c: one constant small gain, and the loss of c spreads at that frequency, true mean 0. Cases: in every session; only in a quarter of the sessions, the others 0. c = 2, 3, 4, 5. Claim 2, useful effect 0.01 spreads, both routes, 20,000 worlds.
+Choice, fixed now: the largest c for which the false GO is at most the level + 2 standard errors in all four cells, and for every smaller c too. Then one confirmation of that c with new seeds, 100,000 worlds: false GO at most the level + 2 standard errors. If no c passes, or the confirmation fails, the hole stays open.
