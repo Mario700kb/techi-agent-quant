@@ -95,7 +95,7 @@ What the simulation leaves out: costs beyond the ratio, flattering PAPER fills, 
 
 ## 7. Proposals, in order
 
-Each needs the operator's approval, holds for future studies only and changes no old verdict.
+Each needs the operator's approval, holds for future studies only and changes no old verdict. Proposal 1 was approved on 2027-01-02 ([OD-70](DECISIONS.md#od-70), decision A).
 
 | | Step | Why | Cost |
 |---|---|---|---|

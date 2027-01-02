@@ -1,0 +1,40 @@
+{
+ "runs": 270,
+ "failed_gate": {
+  "G1": 182,
+  "G2": 270,
+  "G3": 101,
+  "G4": 270,
+  "G5": 15
+ },
+ "failed_together": {
+  "G1+G2+G4": 102,
+  "G1+G2+G3+G4": 80,
+  "G2+G4": 52,
+  "G2+G3+G4": 21,
+  "G2+G4+G5": 15
+ },
+ "only_g4": 0,
+ "sources": {
+  "campaign_1_results/campaign_results.json": {
+   "sha256": "5560e0eb97413f19965ab255d0d50a059b9cd8eff9fe99570cc12ae58c8d6ceb",
+   "runs": 60
+  },
+  "campaign_2_results/campaign_results.json": {
+   "sha256": "0256b6816fccf0792f2a21b4e7ffc7f53ab85a01f65617cd4174a483cd494d19",
+   "runs": 60
+  },
+  "campaign_4_results/campaign_results.json": {
+   "sha256": "77cfb3c40db772992caf0bb311c28611ca878e021b780c407b4629abc8d5e0d4",
+   "runs": 15
+  },
+  "campaign_5_results/campaign_results.json": {
+   "sha256": "1bb9b7f32fedce525d84d5b0a6f4f5d578aff655a7284223caa1421bdae3e8e8",
+   "runs": 120
+  },
+  "trial_v031_IC_001.json": {
+   "sha256": "9f8a960f8d2f1729b6e25f3c10989a6b75a7d445668678bffbe21c3c47d6cacf",
+   "runs": 15
+  }
+ }
+}

@@ -12,7 +12,7 @@ Decision [OD-70](DECISIONS.md#od-70), AQ #38. It follows the [audit of the metho
 * **Most studies without an advantage will end INCONCLUSIVE** (83 to 89 % with a useful effect of 0.5), not NO-GO. That is what the data can say.
 * **Two kinds of returns break the promise:** rare large results, closed by limits on the loss and the gain the rules allow, and slowly changing conditions, which no test on two years can close (section 5).
 * **It is only for strategies whose rules limit the loss of a session.** One without a stop, or with many independent trades a day and no daily limit, cannot be judged here.
-* **There is no candidate to use it on today.** That decides the order of the steps in section 9.
+* **There is no candidate to use it on today.** That decides the order of the steps in section 9. Since 2027-01-02 its three verdicts are the rule for new LAB studies (section 10).
 
 ## 2. What the recorded trials say (one read-only look, 2027-01-02)
 
@@ -206,12 +206,36 @@ Added: one pure module without database or network, the optional field and 55 te
 
 ## 9. Decisions for activation
 
-None is taken. They do not depend on each other, except that C to E make sense only after B.
+**A was approved by the operator on 2027-01-02 and is in force as the rule of section 10. B, C, D and E are not approved;** the method stays switched off. They do not depend on A, and C to E make sense only after B.
 
-| | Decision | What it changes | Advice |
+| | Decision | What it changes | State |
 |---|---|---|---|
-| A | Use the three verdicts, the useful effect and the stated power in every **new** LAB study. A rule for the plans, no switch | Nothing in production. Stops closing families that were only not shown | **Yes, now** |
-| B | Accept the protocol text above as the rule of confirmation, with the useful effect for each strategy type and both limits | Opens the building of the record of claims and of the reader for new days; then the switch | **Yes, when the first candidate exists** |
-| C | What G4 means for a candidate with a GO in stage 4: required as today, or a reported figure | Departs from OD-17 and OD-39 for that candidate | Decide with B |
-| D | 2022-2023 through this route only; the frozen protocol gives them up; joined with new days | Departs from OD-DATA-4 | Not before a candidate is frozen: they can be used once |
-| E | New days from 2026-08-10 on may be read at the looks of a frozen plan | Touches the protected days: what is read here is no longer a hold-out for G5. OD-07 keeps its own measurement | Decide with B |
+| A | Use the three verdicts, the useful effect and the stated power in every **new** LAB study. A rule for the plans, no switch | Nothing in production. Stops closing families that were only not shown | **Approved 2027-01-02** |
+| B | Accept the protocol text above as the rule of confirmation, with the useful effect for each strategy type and both limits | Opens the building of the record of claims and of the reader for new days; then the switch | Not approved. Advice: when the first candidate exists |
+| C | What G4 means for a candidate with a GO in stage 4: required as today, or a reported figure | Departs from OD-17 and OD-39 for that candidate | Not approved. Decide with B |
+| D | 2022-2023 through this route only; the frozen protocol gives them up; joined with new days | Departs from OD-DATA-4 | Not approved. Not before a candidate is frozen: they can be used once |
+| E | New days from 2026-08-10 on may be read at the looks of a frozen plan | Touches the protected days: what is read here is no longer a hold-out for G5. OD-07 keeps its own measurement | Not approved. Decide with B |
+
+## 10. The rule for every new LAB study (decision A)
+
+It holds for every study whose plan is approved after 2027-01-02, and for LAB plans that were written earlier and never run, the frozen protocol for 2022-2023 excepted. Studies that are running keep their own frozen protocol (OD-07 scorecard, P7, the shadow experiments).
+
+**The plan states, before any price or result is read:**
+
+1. **The useful effect:** the smallest advantage after costs that would be worth trading, in the unit of the study, with its reason.
+2. **The power:** the chance to find that effect with the events and sessions the data really hold, sessions counted as dependent. 80 % stays the threshold, as in the earlier plans: below it a study is not run, unless the operator approves exactly that.
+3. **The criteria:** the test, its level with the correction for all units, the interval, the costs and the stressed costs, and the sentence that leads to each verdict.
+
+**The verdict:**
+
+| Verdict | When |
+|---|---|
+| GO | The advantage after costs is shown at the stated level, its mean is at least the useful effect, and every economic criterion holds. It opens the next stage and nothing else: G1 to G5 stay as they are |
+| NO-GO | The upper end of the stated interval lies below the useful effect. The evidence excludes it |
+| INCONCLUSIVE | Everything else, a failed test with too little power above all |
+| BLOCKED, NOT_MEASURED, VOID | As before: data or licence missing; not run; a fault of the method |
+
+* **Missing power is never evidence of a missing advantage.** "Not significant" alone is INCONCLUSIVE.
+* **INCONCLUSIVE is no invitation to repeat.** The same question on the same data is not run again; it needs new information and the operator's approval. Every trial keeps counting.
+* **A label of an older tool is not a verdict.** `research_engine/factors.py` calls a factor `REJECTED` when the data were enough and nothing was found; it does not ask whether a useful effect was excluded. A new study that uses it takes its verdict from the table above.
+* **Recorded verdicts stay as they are.** This rule judges no old study again.

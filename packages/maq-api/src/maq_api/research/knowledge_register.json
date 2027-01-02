@@ -4056,7 +4056,7 @@
    "family": "edge_discovery",
    "class": "decision",
    "status": "NOT_APPLICABLE",
-   "status_text": "The method protects well against false discoveries and almost never finds or confirms a yearly Sharpe ratio of 0.5 to 1.0. Evidence on a searched history holds only on fresh data with its own count. Nothing was changed; four proposals wait for the operator.",
+   "status_text": "The method protects well against false discoveries and almost never finds or confirms a yearly Sharpe ratio of 0.5 to 1.0. Evidence on a searched history holds only on fresh data with its own count. Nothing was changed; its first proposal, three verdicts in every new LAB study, was approved on 2027-01-02.",
    "date": "2027-01-02",
    "instrument": "XAUUSD",
    "mechanism_terms": [],
@@ -4084,7 +4084,7 @@
      "section": "7. Proposals, in order",
      "quote": "Each needs the operator's approval",
      "hash_of": "section",
-     "sha256": "1a4741d5d5b280bc38da0e9c2ee424cc67f30ad9b5bc76ca4c88c43967f77448"
+     "sha256": "8846eb8415876cec77a6dd09c3816dbcd06a67e5e020e257f284514496af5de9"
     }
    ]
   },
@@ -4094,7 +4094,7 @@
    "family": "edge_discovery",
    "class": "specification",
    "status": "NOT_APPLICABLE",
-   "status_text": "Built and tested in LAB, not active. A study ends GO, NO-GO (a useful effect is excluded) or INCONCLUSIVE; one frozen candidate is judged on days nobody used, with a count of confirmations of its own. With the real spread of the recorded trials G4 asks for a yearly Sharpe ratio of 5.5. Five decisions wait for the operator.",
+   "status_text": "Built and tested in LAB, not active. A study ends GO, NO-GO (a useful effect is excluded) or INCONCLUSIVE; one frozen candidate is judged on days nobody used, with a count of confirmations of its own. With the real spread of the recorded trials G4 asks for a yearly Sharpe ratio of 5.5. Decision A is in force since 2027-01-02: every new LAB study fixes its useful effect, power and criteria before the run and ends GO, NO-GO or INCONCLUSIVE. Decisions B to E are not approved.",
    "date": "2027-01-02",
    "instrument": "XAUUSD",
    "mechanism_terms": [],
@@ -4106,10 +4106,12 @@
    ],
    "does_not_say": [
     "No recorded verdict was judged again and no gate was changed.",
-    "There is no candidate for it today."
+    "There is no candidate for it today.",
+    "Missing power is never evidence of a missing advantage."
    ],
    "related": [
     "research-method.audit-2027-01",
+    "research-method.study-inventory",
     "edge-discovery.cycle-3"
    ],
    "sources": [
@@ -4118,7 +4120,7 @@
      "section": "1. The answer",
      "quote": "There is no candidate to use it on today.",
      "hash_of": "section",
-     "sha256": "4fc8db09a2d68a8f1122628b3f59caab368f2e7a28144f12a5e159242f3d5eb0"
+     "sha256": "07cb1dcd7e55d30e5b03194788ba47f03845432b4779f6ae9174349acd97ee6c"
     },
     {
      "path": "docs/phase-3/SF_RESEARCH_METHODOLOGY_V3.md",
@@ -4130,9 +4132,64 @@
     {
      "path": "docs/phase-3/SF_RESEARCH_METHODOLOGY_V3.md",
      "section": "9. Decisions for activation",
-     "quote": "None is taken.",
+     "quote": "B, C, D and E are not approved;",
      "hash_of": "section",
-     "sha256": "1a99dfd857fae41c1420e5168932ce79ec7cfe01bdb4e7a5d48864cee0c9f776"
+     "sha256": "e504788c76f90e36aa8e2f09901a594dfa6aaedea29e333ff906d3854db4a017"
+    },
+    {
+     "path": "docs/phase-3/SF_RESEARCH_METHODOLOGY_V3.md",
+     "section": "10. The rule for every new LAB study (decision A)",
+     "quote": "The upper end of the stated interval lies below the useful effect.",
+     "hash_of": "section",
+     "sha256": "e24c902471782b223145596363b14357f0a0ac4d7fae0933b9ba281692d272d3"
+    }
+   ]
+  },
+  {
+   "id": "research-method.study-inventory",
+   "title": "Inventory of the recorded studies: refuted or only not shown",
+   "family": "edge_discovery",
+   "class": "decision",
+   "status": "NOT_APPLICABLE",
+   "status_text": "A reading of recorded results in four groups. G4 alone stopped no study that could be checked. The tested Scalping ideas on M1 and M5 are refuted; several Intraday studies on M15 and H1 were too small to see a modest advantage. No strategy candidate comes out of it.",
+   "date": "2027-01-02",
+   "instrument": "XAUUSD",
+   "mechanism_terms": [],
+   "limits": [
+    "The older plans fixed no useful effect beforehand.",
+    "Some figures come from records outside the repository and are marked there."
+   ],
+   "does_not_say": [
+    "It authorizes no second run and changes no recorded verdict.",
+    "A study that was too small does not mean that an advantage exists.",
+    "No closed family is reopened."
+   ],
+   "related": [
+    "research-method.method-3",
+    "research-method.audit-2027-01",
+    "edge-discovery.feasibility-map"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_STUDY_INVENTORY.md",
+     "section": "1. The answer",
+     "quote": "G4 alone stopped no study we can check.",
+     "hash_of": "section",
+     "sha256": "3276beae93b431705f0715a422a24e9213110609b8760a4a4e186fbf65827dc2"
+    },
+    {
+     "path": "docs/phase-3/SF_STUDY_INVENTORY.md",
+     "section": "4. Group 3: possible candidate for a look at the method",
+     "quote": "A look at the desk, from recorded results. Not a run, not a promotion, no other verdict.",
+     "hash_of": "section",
+     "sha256": "c6d393d4ae35daf3fec6e4006c0815e9909718b579d660eb6009484998e2dfac"
+    },
+    {
+     "path": "docs/phase-3/SF_STUDY_INVENTORY.md",
+     "section": "6. What it means for the next strategies",
+     "quote": "Trade count decides more than the rule.",
+     "hash_of": "section",
+     "sha256": "abd8ca5bcf7b54b5ea784ed5a637dfeb2c9aeb8953d70e43721aeaf880e3f2c6"
     }
    ]
   }

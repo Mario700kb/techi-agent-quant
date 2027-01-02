@@ -743,6 +743,8 @@ Doc: `docs/phase-3/A5_RESEARCH_LEARNING_ENGINE.md`.
   Its versions are named once, when the test begins; a version that already has a result is refused there, and in `create` when the idea has a `study`.
 - Research method 3 (OD-70, `research/method3.py`, `docs/phase-3/SF_RESEARCH_METHODOLOGY_V3.md`) is off: never flip `ACTIVATED`, never read its verdict in a gate, never judge an old study with it. `PROTOCOL` is frozen by its sha256: another text is a new
   method. Few sessions with a closed trade, no limit on the gains, missing power or data are INCONCLUSIVE, BLOCKED or NOT_MEASURED, never a NO-GO; k counts claims, never family names.
+- Every new LAB study (OD-70 decision A, section 10 there): the plan fixes the useful effect after costs, the power and the criteria before any price or result is read. NO-GO only when the interval excludes the useful effect; "not
+  significant" is INCONCLUSIVE. `factors.classify`'s `REJECTED` is no verdict of a new study. Never change a recorded verdict with this rule.
 - Hypotheses (`services.research_hypotheses`) and the dossier (`GET /research/strategies/{version}`) never promote:
   promotion stays with `factory/promotion`.
 
